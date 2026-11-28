@@ -116,6 +116,60 @@ def _seg_mask_values(ctx, parquet_path, mask_path):
     return out
 
 
+def _region_table_applied_columns(ctx, task_id, parquet_path) -> dict:
+    """{column_name: record} exposed by upstream Region (table) modules.
+
+    The table Region module writes one companion parquet per source file with
+    a 0/1 column per converted, downstream-visible Region.  A record is only
+    listed while its signature still matches the module's Region geometry, so
+    an edited boundary hides the column until it is converted again.
+    """
+    if not task_id or not parquet_path or ctx.project is None:
+        return {}
+    from smage.data import regions as _regions
+
+    out = {}
+    for task in ctx._task_chain(task_id):
+        if task.get("id") == task_id or task.get("type") != "region_table":
+            continue
+        params = task.get("params") or {}
+        rec = (params.get("outputs") or {}).get(str(parquet_path))
+        if not isinstance(rec, dict) or not rec.get("rel"):
+            continue
+        path = ctx.project.path / rec["rel"]
+        if not path.is_file():
+            continue
+        store = _regions._region_store_load(ctx, task)
+        if rec.get("signature") != _regions._region_table_signature(
+            store, params.get("channels") or {}, parquet_path
+        ):
+            continue
+        for name in rec.get("columns") or []:
+            out.setdefault(name, {
+                "parquet": str(path),
+                "path": rec["rel"],
+                "channel": name,
+                "kind": "region_table",
+            })
+    return out
+
+
+def _region_table_column_values(ctx, parquet_path, rec, name):
+    """Row-aligned 0/1 values of one converted table Region column."""
+    import numpy as np
+    import pandas as pd
+
+    if not isinstance(rec, dict) or not rec.get("parquet"):
+        return None
+    try:
+        df = pd.read_parquet(rec["parquet"], columns=[name])
+    except Exception:  # noqa: BLE001
+        return None
+    if name not in df.columns:
+        return None
+    return df[name].to_numpy(dtype="float64")
+
+
 def _seg_mask_raster(ctx, mask_path, bbox, spacing):
     """Return (label_2d, data_rect) for a mask over the visible bbox.
 

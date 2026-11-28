@@ -41,7 +41,9 @@ def _otsu_threshold(values) -> float:
     if v.size == 0:
         return 0.0
     vmin, vmax = float(v.min()), float(v.max())
-    if not vmax > vmin:
+    # A flat (or numerically flat) distribution has no threshold to find;
+    # np.histogram would also reject a range whose width rounds to zero.
+    if not vmax > vmin or (vmax - vmin) <= max(abs(vmin), abs(vmax)) * 1e-12:
         return vmin
     hist, edges = np.histogram(v, bins=256, range=(vmin, vmax))
     return _otsu_from_hist(hist, edges, vmin)
@@ -73,7 +75,7 @@ def _otsu_threshold_chunked(values, chunk_rows=2048) -> float:
             vmax = max(vmax, float(block.max()))
     if not found:
         return 0.0
-    if not vmax > vmin:
+    if not vmax > vmin or (vmax - vmin) <= max(abs(vmin), abs(vmax)) * 1e-12:
         return vmin
     hist = np.zeros(256, dtype="int64")
     for start in range(0, arr.shape[0], rows):

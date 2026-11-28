@@ -86,21 +86,38 @@ def _rdp(points, epsilon: float):
 
 
 def _simplify_closed(points, epsilon: float):
-    """Simplify a closed contour and keep at least three vertices."""
+    """Simplify a closed contour and keep at least three vertices.
+
+    The ring is anchored at its four axis extremes before the open RDP runs.
+    A single split (at the point farthest from the first one) lets RDP trade
+    a whole side for an edge midpoint: a filled rectangle then came back as
+    the four midpoints of its sides, cutting every corner by half a cell.
+    Anchoring the extremes keeps the true corners, so a cell-sized region
+    keeps its area at every tolerance.
+    """
     import numpy as np
 
     pts = [list(point) for point in points]
     if len(pts) < 4 or epsilon <= 0:
         return pts
-    # Split at the point farthest from the first one so the open RDP does
-    # not collapse the ring into a line.
     arr = np.asarray(pts, dtype="float64")
-    far = int(np.argmax(
-        (arr[:, 0] - arr[0, 0]) ** 2 + (arr[:, 1] - arr[0, 1]) ** 2
-    ))
-    first = _rdp(pts[:far + 1], epsilon)
-    second = _rdp(pts[far:] + pts[:1], epsilon)
-    out = first[:-1] + second[:-1]
+    anchors = sorted({
+        int(np.argmin(arr[:, 0])), int(np.argmax(arr[:, 0])),
+        int(np.argmin(arr[:, 1])), int(np.argmax(arr[:, 1])),
+    })
+    if len(anchors) < 2:
+        return pts
+    count = len(pts)
+    stops = anchors + [anchors[0] + count]
+    out = []
+    for index in range(len(stops) - 1):
+        start = stops[index]
+        end = stops[index + 1]
+        if end <= start:
+            continue
+        arc = [pts[i % count] for i in range(start, end + 1)]
+        simplified = _rdp(arc, epsilon)
+        out.extend(simplified[:-1])  # the next arc repeats the anchor
     return out if len(out) >= 3 else pts
 
 
@@ -350,7 +367,7 @@ def signal_expansion(image, gate_mask=None, threshold=None,
                      expand: int = 2, fill_holes: bool = True,
                      min_area: int = 50, tolerance: float = 1.0,
                      x_origin: float = 0.0, y_origin: float = 0.0,
-                     fill_max_area: int = 0, progress=None):
+                     fill_max_area: int = 0, progress=None, weights=None):
     """Detect signal regions in one channel image.
 
     Returns ``(parts, used_threshold, binary_mask)``.  With neither
@@ -376,16 +393,23 @@ def signal_expansion(image, gate_mask=None, threshold=None,
     work = np.where(finite, arr, 0.0)
     started = time.perf_counter()
     if smooth and float(smooth) > 0:
-        weights = finite.astype("float64")
+        # Normalised convolution.  ``weights`` lets a caller give each cell a
+        # reliability (table Regions pass the number of events per cell);
+        # empty cells always weigh zero so they do not pull the mean.
+        wts = finite.astype("float64")
+        if weights is not None:
+            given = np.asarray(weights, dtype="float64")
+            if given.shape == arr.shape:
+                wts = np.where(finite, np.clip(given, 0.0, None), 0.0)
         work = ndimage.gaussian_filter(
             work, float(smooth), mode="nearest"
         )
-        weights = ndimage.gaussian_filter(
-            weights, float(smooth), mode="nearest"
+        wts = ndimage.gaussian_filter(
+            wts, float(smooth), mode="nearest"
         )
         work = np.divide(
-            work, weights,
-            out=np.zeros_like(work), where=weights > 1e-8,
+            work, wts,
+            out=np.zeros_like(work), where=wts > 1e-8,
         )
         _report_step(
             progress, "smooth", time.perf_counter() - started,
@@ -435,6 +459,13 @@ def signal_expansion(image, gate_mask=None, threshold=None,
 
     started = time.perf_counter()
     binary = work > used_threshold
+    if (auto or used_percentile is not None) and not binary.any() and sample.size:
+        # Otsu or a percentile computed from a flat (or numerically flat)
+        # distribution returns that single value, and a strict "above" test
+        # would then select nothing (common for table cells that share one
+        # value). Keep the cells at the threshold instead. A manual value
+        # stays strict: the user may deliberately choose one above all data.
+        binary = work >= used_threshold
     if gate is not None:
         binary &= gate
     _report_step(

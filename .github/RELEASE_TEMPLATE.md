@@ -2,13 +2,23 @@
 
 ## Highlights
 
-- **Illumination Correction** keeps the pattern's absolute position at every
-  zoom level. The correction is measured from the image origin — also for
-  sampled or cropped reads and for generated channels such as Unmix output —
-  and is averaged over the pixels each reduced-resolution image block
-  covers. The corrected picture keeps its brightness and the pattern its
-  position when zooming or panning, in the module and in every downstream
-  image plot, and matches the full-resolution correction.
+- **Region (table)** is a new module for regions in table data. It detects
+  areas of a two-column X/Y plane — a W × H grid over each file's own
+  percentile range, with a ring of bins for events outside it — and keeps
+  them as an editable Region tree. **Region in** / **Region out** polygons
+  edit the areas, internal gates limit detection, detection runs in the
+  background without freezing the window, and **Convert** publishes each
+  Region as a 0/1 column for plotting, aggregation and export.
+- **Region Size** measures Regions from **Region (table)** modules too. Its
+  report is a long **Region | Sample | X | Y | Area size** table that names
+  each Region's axes and keeps **NA** rows for files without a conversion.
+  The new **Area setting** chooses **Coordinate area** (default) or
+  **Events** for table Regions; image Regions keep their pixel area.
+- **Region in / Region out** now combine a drawn polygon with the existing
+  area (union or subtraction) before re-tracing the boundary, so overlapping
+  polygons no longer leave holes and an out that removes everything deletes
+  the Sub-region. Region trees remember their expanded rows and Show ticks,
+  and clicking a Sub-region keeps the current zoom.
 
 ## Downloads
 

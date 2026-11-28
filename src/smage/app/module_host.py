@@ -51,6 +51,7 @@ from smage.modules.heatmap import page as _heatmap_page
 from smage.modules.illumination import page as _illumination_page
 from smage.modules.import_ import page as _import__page
 from smage.modules.region import page as _region_page
+from smage.modules.region_table import page as _region_table_page
 from smage.modules.region_size import page as _region_size_page
 from smage.modules.rename import page as _rename_page
 from smage.modules.scale import page as _scale_page
@@ -80,6 +81,7 @@ _PROJECT_CLOSE_HANDLERS = {
     "heatmap": _heatmap_page._heatmap_close,
     "illumination": _illumination_page._illum_close,
     "region": _region_page._region_close,
+    "region_table": _region_table_page._region_close,
     "region_size": _region_size_page._rs_close,
     "rename": _rename_page._rename_close,
     "scale": _scale_page._scaling_close,
@@ -640,6 +642,8 @@ class ModuleHostMixin:
             _cluster_page._cluster_refresh(self._ctx, page)
         elif task_type == "region":
             _region_page._region_refresh(self._ctx, page)
+        elif task_type == "region_table":
+            _region_table_page._region_refresh(self._ctx, page)
         elif task_type == "region_size":
             _region_size_page._rs_refresh(self._ctx, page)
         elif task_type == "data_clean":
@@ -739,6 +743,10 @@ class ModuleHostMixin:
             page = _region_page._build_region_page(
                 self._ctx, name, task_def, locked
             )
+        elif task_type == "region_table":
+            page = _region_table_page._build_region_page(
+                self._ctx, name, task_def, locked
+            )
         elif task_type == "region_size":
             page = _region_size_page._build_region_size_page(
                 self._ctx, name, task_def, locked
@@ -797,6 +805,11 @@ class ModuleHostMixin:
             task = self._find_task_by_id(task_id) if task_id else None
             task_type = (task or {}).get("type")
             if task_type == "region" and _region_page._region_detect_running(page):
+                return True
+            if (
+                task_type == "region_table"
+                and _region_table_page._region_detect_running(page)
+            ):
                 return True
             if task_type == "region_size" and getattr(page, "_rs_pending", None) is not None:
                 return True
@@ -872,6 +885,8 @@ class ModuleHostMixin:
                 _calculation_page._calc_cleanup(self._ctx, page)
             elif task_type == "region":
                 _region_page._region_cleanup(self._ctx, page)
+            elif task_type == "region_table":
+                _region_table_page._region_cleanup(self._ctx, page)
             elif task_type == "region_size":
                 _region_size_page._rs_cleanup(self._ctx, page)
         except Exception:  # noqa: BLE001 - teardown must never raise

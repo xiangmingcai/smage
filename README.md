@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.6.2`; modules and
+> **Status:** early development. The current release is `0.7.1`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,15 +17,27 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.6.2
+## What's new in 0.7.1
 
-- **Illumination Correction** keeps the pattern's absolute position at every
-  zoom level. The correction is measured from the image origin — also for
-  sampled or cropped reads, and for generated channels such as Unmix output —
-  and is averaged over the pixels each reduced-resolution block covers. The
-  corrected picture now keeps its brightness and the pattern its position
-  when zooming or panning, in the module and in every downstream image plot,
-  and matches the full-resolution correction.
+- **Region (table)** is a new module for regions in table data. It detects
+  areas in a two-column X/Y plane — a W × H grid over each file's own
+  percentile range, with a ring of bins for events outside it — and stores
+  them as an editable Region tree. **Region in** / **Region out** polygons
+  edit the areas, internal gates limit detection, and **Convert** publishes
+  each Region as a 0/1 column so it can be plotted, aggregated and exported
+  downstream.
+- **Region Size** now measures Regions from **Region (table)** modules as
+  well. The report is a long table — **Region | Sample | X | Y | Area
+  size** — that names each Region's axes and keeps **NA** rows for files
+  without a conversion. A new **Area setting** chooses what a table Region's
+  area means: **Coordinate area** (default) or **Events**; image Regions keep
+  their pixel area.
+- **Region in / Region out** in the table module combine a drawn polygon with
+  the existing area (union or subtraction) before re-tracing the boundary, so
+  overlapping polygons no longer leave holes and an out that removes
+  everything deletes the Sub-region. Region trees remember their expanded
+  rows and Show ticks, detection runs without freezing the window, and
+  clicking a Sub-region no longer resets the zoom.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -42,8 +54,9 @@ see the data produced by the ones above them.
 | Display only | Scale (changes how values are drawn, never the data) |
 | Sampling | Subsample, Subset |
 | Gating | Gating (rect / ellipse / polygon / quadrant / split / range gates, boolean gates) |
+| Regions | Region (image regions), Region (table) (regions in a two-column plane) |
 | Image analysis | Segmentation (Cellpose, StarDist, classical thresholding), Region (Signal Expansion) |
-| Analyse | Region Size (pixel area per Region) |
+| Analyse | Region Size (area per Region: pixels, events or coordinate area) |
 | Features | Feature Down (aggregate per class), Feature Up, Gate2Col |
 | Computation | Cluster, Dimensionality Reduction, Data Clean |
 | Output | Figure, Heatmap, Export |
@@ -68,7 +81,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.6.2 was released. Use a **Python 3.11** environment
+were current when Smage 0.7.1 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

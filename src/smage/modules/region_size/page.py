@@ -1,4 +1,4 @@
-"""Region Size module: pixel area of every Region in every image file."""
+"""Region Size module: area of every Region in every file."""
 from __future__ import annotations
 
 import copy
@@ -12,13 +12,16 @@ from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QButtonGroup,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QRadioButton,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -39,12 +42,19 @@ from smage.widgets import panels as _widgets_panels
 from smage.widgets import picker as _widgets_picker
 from smage.widgets.resources import _drag_handle_pixmap, _lock_pixmap
 
+# What "Area size" means for each kind of row.
+_AREA_PIXELS = "pixels"
+_AREA_EVENTS = "events"
+_AREA_COORDINATE = "coordinate_area"
+_TABLE_AREA_DEFAULT = _AREA_COORDINATE
+_TABLE_AREA_MODES = (_AREA_EVENTS, _AREA_COORDINATE)
 
-def _rs_image_records(ctx, task_id):
+
+def _rs_file_records(ctx, task_id):
+    """Every data file the module can read: image and table files."""
     return [
         rec for rec in _data_files._available_files(ctx, task_id)
         if rec.get("parquet")
-        and _data_outputs._seg_is_image_file(ctx, rec)
     ]
 
 
@@ -60,12 +70,16 @@ def _rs_region_key(task_id, region_id) -> str:
 
 
 def _rs_region_options(ctx, task_id) -> list:
-    """Converted, downstream-visible Region channels upstream of this module.
+    """Converted, downstream-visible Regions upstream of this module.
 
-    A Region that was not converted, or whose Downstream visible box is off,
-    is not listed: downstream modules no longer see Regions as gates.
+    Image Regions and Region (table) Regions are both listed.  A Region that
+    was not converted, or whose Downstream visible box is off, is not listed:
+    downstream modules no longer see Regions as gates.
     """
-    raw = _data_regions._region_channel_options(ctx, task_id)
+    raw = (
+        _data_regions._region_channel_options(ctx, task_id)
+        + _data_regions._region_table_channel_options(ctx, task_id)
+    )
     counts = {}
     for item in raw:
         name = str(item.get("name") or "")
@@ -76,12 +90,23 @@ def _rs_region_options(ctx, task_id) -> list:
         label = name
         if counts.get(name, 0) > 1:
             label = f"{item['module_name']}/{name}"
+        kind = str(item.get("kind") or "region")
+        axes = item.get("axes") or {}
+        if kind != "region_table":
+            # Image Regions are always drawn on the image x/y plane.
+            axes = {"x": "x", "y": "y"}
         out.append({
             "key": item["key"],
             "label": label,
             "task_id": item["task_id"],
             "module_name": item["module_name"],
+            "region_id": item.get("region_id"),
             "region": item["region"],
+            "kind": kind,
+            "axes": {
+                "x": str(axes.get("x") or ""),
+                "y": str(axes.get("y") or ""),
+            },
             "files": list((item.get("files") or {}).keys()),
             "channels": dict(item.get("files") or {}),
         })
@@ -132,6 +157,63 @@ def _rs_current_outputs(page) -> dict:
     return page._rs_params.get("outputs") or {}
 
 
+def _rs_migrate_outputs(outputs) -> dict:
+    """Upgrade the old File × Region matrix to the long row table.
+
+    Saves written before the long table stored ``files``/``regions``/``values``
+    with pixel areas only; keep those results instead of showing an empty
+    table until the user calculates again.
+    """
+    if not isinstance(outputs, dict) or not outputs:
+        return {}
+    if "rows" in outputs:
+        return outputs
+    files = [str(path) for path in outputs.get("files") or []]
+    labels = [str(name) for name in outputs.get("file_labels") or []]
+    regions = list(outputs.get("regions") or [])
+    values = outputs.get("values") or {}
+    rows = []
+    for region in regions:
+        if not isinstance(region, dict):
+            continue
+        key = region.get("key")
+        label = str(region.get("label") or "")
+        for index, path in enumerate(files):
+            sample_label = (
+                labels[index] if index < len(labels) else Path(path).name
+            )
+            rows.append({
+                "region_key": key,
+                "region_label": label,
+                "kind": _AREA_PIXELS,
+                "sample": path,
+                "sample_label": sample_label,
+                "x": "x",
+                "y": "y",
+                "value": (values.get(path) or {}).get(key),
+            })
+    return {"table_area": _AREA_PIXELS, "rows": rows}
+
+
+def _rs_region_area_kind(region, table_area) -> str:
+    """The meaning of Area size for one Region descriptor."""
+    if str(region.get("kind") or "region") == "region_table":
+        return (
+            _AREA_COORDINATE
+            if str(table_area) == _AREA_COORDINATE else _AREA_EVENTS
+        )
+    return _AREA_PIXELS
+
+
+def _rs_format_value(value, kind) -> str:
+    """One Area size cell; pixels/events are integers, areas may be fractional."""
+    if value is None:
+        return "NA"
+    if str(kind) == _AREA_COORDINATE:
+        return f"{float(value):.6g}"
+    return str(int(round(float(value))))
+
+
 # ---------------------------------------------------------------------------
 # Page
 # ---------------------------------------------------------------------------
@@ -170,16 +252,22 @@ def _build_region_size_page(ctx, name: str, task_def: dict,
     params = task_def.setdefault("params", {})
     if "outputs" not in params:
         params["outputs"] = {}
+    params["outputs"] = _rs_migrate_outputs(params.get("outputs") or {})
     params.setdefault("log", [])
+    table_area = str(params.get("table_area") or _TABLE_AREA_DEFAULT)
+    if table_area not in _TABLE_AREA_MODES:
+        table_area = _TABLE_AREA_DEFAULT
+    params["table_area"] = table_area
     page._rs_task_def = task_def
     page._rs_task_id = task_def.get("id")
     page._rs_params = params
     page._rs_locked = locked
     page._rs_dirty = False
+    page._rs_table_area = table_area
     page._rs_options = _rs_region_options(ctx, page._rs_task_id)
     stored_files = params.get("files")
     if stored_files is None:
-        # A new module starts empty; the user chooses the image files.
+        # A new module starts empty; the user chooses the data files.
         stored_files = []
         params["files"] = stored_files
     page._rs_files = [str(p) for p in stored_files or []]
@@ -233,7 +321,7 @@ def _rs_files_panel(ctx, page) -> QWidget:
     lay.setContentsMargins(10, 10, 10, 10)
     lay.setSpacing(6)
     lay.addWidget(QLabel("<b>Data files</b>"))
-    hint = QLabel("Only image files are listed.")
+    hint = QLabel("Image and table files are listed.")
     hint.setStyleSheet("color: #6b7785; font-size: 8pt;")
     lay.addWidget(hint)
     select = QPushButton("Select files…")
@@ -261,7 +349,7 @@ def _rs_regions_panel(ctx, page) -> QWidget:
     lay.setContentsMargins(10, 10, 10, 10)
     lay.setSpacing(6)
     lay.addWidget(QLabel("<b>Regions</b>"))
-    hint = QLabel("Regions from every upstream Region module.")
+    hint = QLabel("Regions from every upstream Region and Region (table) module.")
     hint.setStyleSheet("color: #6b7785; font-size: 8pt;")
     lay.addWidget(hint)
     select = QPushButton("Select regions…")
@@ -279,6 +367,7 @@ def _rs_regions_panel(ctx, page) -> QWidget:
     count.setStyleSheet("color: #6b7785;")
     lay.addWidget(count)
     lay.addStretch()
+    lay.addWidget(_rs_area_panel(ctx, page))
     calculate = QPushButton("Calculate")
     calculate.setCursor(Qt.CursorShape.PointingHandCursor)
     calculate.setEnabled(not page._rs_locked)
@@ -301,6 +390,105 @@ def _rs_regions_panel(ctx, page) -> QWidget:
     return panel
 
 
+def _rs_area_panel(ctx, page) -> QWidget:
+    """The Area setting: what Area size means for each Region kind."""
+    panel = _widgets_panels._build_panel_frame(ctx)
+    lay = QVBoxLayout(panel)
+    lay.setContentsMargins(8, 8, 8, 8)
+    lay.setSpacing(4)
+    lay.addWidget(QLabel("<b>Area setting</b>"))
+    hint = QLabel("What Area size means for each Region type.")
+    hint.setWordWrap(True)
+    hint.setStyleSheet("color: #6b7785; font-size: 8pt;")
+    lay.addWidget(hint)
+
+    image_row = QHBoxLayout()
+    image_row.setSpacing(6)
+    image_row.addWidget(QLabel("Image Regions"))
+    pixels = QRadioButton("Pixels")
+    pixels.setChecked(True)
+    # Image Regions have exactly one meaning; the pixel count is unchanged.
+    pixels.setEnabled(False)
+    image_row.addWidget(pixels)
+    image_row.addStretch()
+    lay.addLayout(image_row)
+
+    table_row = QGridLayout()
+    table_row.setHorizontalSpacing(6)
+    table_row.setVerticalSpacing(2)
+    table_row.addWidget(QLabel("Table Regions"), 0, 0)
+    events = QRadioButton("Events")
+    coordinate = QRadioButton("Coordinate area")
+    events.setToolTip("Number of events inside the Region.")
+    coordinate.setToolTip("Area of the Region in its X/Y coordinate plane.")
+    table_row.addWidget(events, 0, 1)
+    table_row.addWidget(coordinate, 1, 1)
+    table_row.setColumnStretch(1, 1)
+    lay.addLayout(table_row)
+
+    group = QButtonGroup(page)
+    group.setExclusive(True)
+    group.addButton(events)
+    group.addButton(coordinate)
+    if page._rs_table_area == _AREA_COORDINATE:
+        coordinate.setChecked(True)
+    else:
+        events.setChecked(True)
+
+    page._rs_area_pixels = pixels
+    page._rs_area_events = events
+    page._rs_area_coordinate = coordinate
+    page._rs_area_group = group
+    group.buttonToggled.connect(
+        lambda button, checked: _rs_on_table_area_changed(
+            ctx, page,
+            _AREA_COORDINATE if button is coordinate else _AREA_EVENTS,
+            checked,
+        )
+    )
+    return panel
+
+
+def _rs_update_area_panel(page) -> None:
+    """Enable the table Area choices only when a table Region is selected."""
+    by_key = {item["key"]: item for item in page._rs_options}
+    has_table = any(
+        (by_key.get(key) or {}).get("kind") == "region_table"
+        for key in page._rs_selected
+    )
+    enabled = bool(has_table) and not page._rs_locked
+    for button in (
+        getattr(page, "_rs_area_events", None),
+        getattr(page, "_rs_area_coordinate", None),
+    ):
+        if button is not None:
+            button.setEnabled(enabled)
+    pixels = getattr(page, "_rs_area_pixels", None)
+    if pixels is not None:
+        pixels.setToolTip(
+            "Pixel count of the converted image mask; table Regions use "
+            "the choice below."
+            if has_table else
+            "Pixel count of the converted Region mask."
+        )
+
+
+def _rs_on_table_area_changed(ctx, page, kind, checked) -> None:
+    if not checked or page._rs_table_area == kind:
+        return
+    page._rs_table_area = kind
+    page._rs_params["table_area"] = kind
+    if getattr(page, "_rs_pending", None) is not None:
+        # The numbers on screen were measured with the previous meaning.
+        page._rs_pending = None
+        page._rs_status.setText(
+            "Area setting changed. Press Calculate to update the table."
+        )
+    _rs_mark_dirty(ctx, page)
+    _rs_rebuild_table(ctx, page)
+    _rs_update_save_btn(ctx, page)
+
+
 def _rs_table_panel(ctx, page) -> QWidget:
     panel = _widgets_panels._build_panel_frame(ctx)
     lay = QVBoxLayout(panel)
@@ -314,7 +502,7 @@ def _rs_table_panel(ctx, page) -> QWidget:
     top_lay.setContentsMargins(0, 0, 0, 0)
     top_lay.setSpacing(6)
     header = QHBoxLayout()
-    header.addWidget(QLabel("<b>Area (pixels)</b>"))
+    header.addWidget(QLabel("<b>Area</b>"))
     header.addStretch()
     copy = QPushButton("Copy table")
     copy.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -322,8 +510,10 @@ def _rs_table_panel(ctx, page) -> QWidget:
     header.addWidget(copy)
     top_lay.addLayout(header)
     table = _RegionSizeTable()
-    table.setColumnCount(2)
-    table.setHorizontalHeaderLabels(["", "File name"])
+    table.setColumnCount(6)
+    table.setHorizontalHeaderLabels(
+        ["", "Region", "Sample", "X", "Y", "Area size"]
+    )
     table.horizontalHeader().setStretchLastSection(False)
     table.verticalHeader().setVisible(False)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -334,10 +524,6 @@ def _rs_table_panel(ctx, page) -> QWidget:
     )
     table.rowOrderRequested.connect(
         lambda source, target: _rs_reorder_rows(ctx, page, source, target)
-    )
-    table.horizontalHeader().setSectionsMovable(True)
-    table.horizontalHeader().sectionMoved.connect(
-        lambda logical, old, new: _rs_column_moved(ctx, page, logical, old, new)
     )
     top_lay.addWidget(table, 1)
 
@@ -393,17 +579,18 @@ def _rs_rebuild_panels(ctx, page) -> None:
         not page._rs_locked and bool(page._rs_files)
         and bool(page._rs_selected)
     )
+    _rs_update_area_panel(page)
 
 
 def _rs_select_files(ctx, page) -> None:
-    records = _rs_image_records(ctx, page._rs_task_id)
+    records = _rs_file_records(ctx, page._rs_task_id)
     names = [rec.get("name", "") for rec in records]
     by_name = {rec.get("name", ""): rec.get("parquet") for rec in records}
     current = [
         _rs_file_name(ctx, path, page._rs_task_id) for path in page._rs_files
     ]
     chosen = _widgets_picker._pick_items_dialog(
-        ctx, "Select image files", names, current, "Filter files…",
+        ctx, "Select data files", names, current, "Filter files…",
     )
     if chosen is None:
         return
@@ -450,7 +637,7 @@ def _rs_start_calculate(ctx, page) -> None:
     if page._rs_locked or page._rs_state is not None:
         return
     if not page._rs_files:
-        QMessageBox.information(ctx.host, "Region Size", "Select image files first.")
+        QMessageBox.information(ctx.host, "Region Size", "Select data files first.")
         return
     page._rs_options = _rs_region_options(ctx, page._rs_task_id)
     by_key = {item["key"]: item for item in page._rs_options}
@@ -471,7 +658,10 @@ def _rs_start_calculate(ctx, page) -> None:
         "regions": [{
             "key": item["key"],
             "label": item["label"],
+            "kind": item.get("kind") or "region",
+            "axes": dict(item.get("axes") or {}),
         } for item in descriptors],
+        "table_area": page._rs_table_area,
         "values": {},
         "done": 0,
         "total": len(page._rs_files),
@@ -492,6 +682,7 @@ def _rs_start_calculate(ctx, page) -> None:
         page._rs_task_id,
         list(page._rs_files),
         descriptors,
+        page._rs_table_area,
     )
     page._rs_timer.start()
 
@@ -544,28 +735,29 @@ def _rs_finish(ctx, page) -> None:
     if not state:
         _rs_rebuild_panels(ctx, page)
         return
-    files = [
-        path for path in state.get("files") or []
-        if state.get("values", {}).get(path)
-    ]
-    if not files:
+    values = state.get("values") or {}
+    regions = list(state.get("regions") or [])
+    has_value = any(
+        value is not None
+        for per_file in values.values()
+        for value in (per_file or {}).values()
+    )
+    if not regions or not has_value:
         page._rs_status.setText(
-            "Calculation failed. Check that x/y coordinates are available."
+            "No converted Region records for the selected files."
         )
         _rs_log(
             ctx, page,
-            "✗ Calculation failed. Check that the selected image files "
-            "have converted Region channels.",
+            "✗ Calculation found no converted Region records on the "
+            "selected files.",
         )
         _rs_rebuild_panels(ctx, page)
         _rs_update_save_btn(ctx, page)
         return
+    files = [str(path) for path in state.get("files") or []]
     files.sort(key=lambda path: _rs_file_name(
         ctx, path, page._rs_task_id
     ).lower())
-    regions = list(state.get("regions") or [])
-    regions.sort(key=lambda item: item["label"].lower())
-    values = state.get("values") or {}
     labels = [
         _rs_file_name(ctx, path, page._rs_task_id) for path in files
     ]
@@ -575,14 +767,23 @@ def _rs_finish(ctx, page) -> None:
         seen[label] = count
         if count > 1:
             labels[index] = f"{label} ({count})"
-    outputs = {
-        "files": files,
-        "file_labels": labels,
-        "regions": regions,
-        "values": {
-            path: values.get(path, {}) for path in files
-        },
-    }
+    table_area = str(state.get("table_area") or page._rs_table_area)
+    rows = []
+    for region in regions:
+        kind = _rs_region_area_kind(region, table_area)
+        axes = dict(region.get("axes") or {})
+        for path, label in zip(files, labels):
+            rows.append({
+                "region_key": region.get("key"),
+                "region_label": str(region.get("label") or ""),
+                "kind": kind,
+                "sample": path,
+                "sample_label": label,
+                "x": str(axes.get("x") or ""),
+                "y": str(axes.get("y") or ""),
+                "value": (values.get(path) or {}).get(region.get("key")),
+            })
+    outputs = {"table_area": table_area, "rows": rows}
     # Keep the result in memory until Save; Calculate no longer writes it.
     page._rs_pending = outputs
     _rs_mark_dirty(ctx, page)
@@ -592,8 +793,8 @@ def _rs_finish(ctx, page) -> None:
     )
     _rs_log(
         ctx, page,
-        f"Calculated {len(files)} file(s) × {len(regions)} Region(s). "
-        "Press Save to store the table.",
+        f"Calculated {len(files)} file(s) × {len(regions)} Region(s) "
+        f"({len(rows)} row(s)). Press Save to store the table.",
     )
     _rs_rebuild_panels(ctx, page)
     _rs_rebuild_table(ctx, page)
@@ -610,6 +811,7 @@ def _rs_save(ctx, page) -> None:
     page._rs_params["outputs"] = outputs
     page._rs_params["files"] = list(page._rs_files)
     page._rs_params["regions"] = list(page._rs_selected)
+    page._rs_params["table_area"] = str(page._rs_table_area)
     page._rs_task_def["output"] = {"saved": True}
     page._rs_pending = None
     page._rs_dirty = False
@@ -617,16 +819,13 @@ def _rs_save(ctx, page) -> None:
         ctx.project.save()
     ctx._refresh_workflow_tree()
     ctx._module_set_state(page, MODULE_STATE_UNMODIFIED)
-    files = len(outputs.get("files") or [])
-    regions = len(outputs.get("regions") or [])
+    rows = len(outputs.get("rows") or [])
     page._rs_status.setText(
-        f"Saved {files} file(s) × {regions} Region(s). "
-        "Upstream modules are now locked."
+        f"Saved {rows} row(s). Upstream modules are now locked."
     )
     _rs_log(
         ctx, page,
-        f"===== Saved {files} file(s) × {regions} Region(s); "
-        "upstream modules are locked =====",
+        f"===== Saved {rows} row(s); upstream modules are locked =====",
     )
     _rs_update_save_btn(ctx, page)
     _rs_rebuild_panels(ctx, page)
@@ -751,68 +950,87 @@ def _rs_rebuild_table(ctx, page) -> None:
 def _rs_rebuild_table_inner(ctx, page) -> None:
     table = page._rs_table
     outputs = _rs_current_outputs(page)
-    files = list(outputs.get("files") or [])
-    file_labels = list(outputs.get("file_labels") or [])
-    regions = list(outputs.get("regions") or [])
-    values = outputs.get("values") or {}
-    has_results = bool(files)
-    if not files:
+    rows = list(outputs.get("rows") or [])
+    has_results = bool(rows)
+    if not has_results:
         # No results yet: show the current selection with blank values.
-        files = list(page._rs_files)
-        file_labels = [
-            _rs_file_name(ctx, path, page._rs_task_id) for path in files
-        ]
-        by_key = {item["key"]: item for item in page._rs_options}
-        regions = [
-            {"key": key, "label": by_key[key]["label"]}
-            for key in page._rs_selected if key in by_key
-        ]
-        values = {}
+        rows = _rs_selection_rows(ctx, page)
     table.blockSignals(True)
     table.clear()
-    table.setColumnCount(2 + len(regions))
+    table.setColumnCount(6)
     table.setHorizontalHeaderLabels(
-        ["", "File name"] + [str(item.get("label") or "") for item in regions]
+        ["", "Region", "Sample", "X", "Y", "Area size"]
     )
-    table.setRowCount(len(files))
+    table.setRowCount(len(rows))
     table.setColumnWidth(0, 22)
-    table.setColumnWidth(1, 210)
-    for column in range(2, table.columnCount()):
-        table.setColumnWidth(column, 100)
-    for row, path in enumerate(files):
-        table.setCellWidget(row, 0, _RSRowHandle(row))
-        name_item = QTableWidgetItem(
-            file_labels[row] if row < len(file_labels) else Path(path).name
-        )
-        name_item.setFlags(
-            Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-        )
-        table.setItem(row, 1, name_item)
-        row_values = values.get(path) or {}
-        for index, region in enumerate(regions):
-            value = row_values.get(region.get("key"))
-            if not has_results:
-                text = ""
-            else:
-                text = "NA" if value is None else str(int(value))
+    table.setColumnWidth(1, 170)
+    table.setColumnWidth(2, 210)
+    table.setColumnWidth(3, 80)
+    table.setColumnWidth(4, 80)
+    table.setColumnWidth(5, 100)
+    for index, row in enumerate(rows):
+        table.setCellWidget(index, 0, _RSRowHandle(index))
+        cells = [
+            str(row.get("region_label") or ""),
+            str(row.get("sample_label") or Path(
+                str(row.get("sample") or "")
+            ).name),
+            str(row.get("x") or ""),
+            str(row.get("y") or ""),
+            "" if not has_results else _rs_format_value(
+                row.get("value"), row.get("kind")
+            ),
+        ]
+        for column, text in enumerate(cells, start=1):
             item = QTableWidgetItem(text)
-            item.setTextAlignment(Qt.AlignmentFlag.AlignRight
-                                  | Qt.AlignmentFlag.AlignVCenter)
+            if column == 5:
+                item.setTextAlignment(
+                    Qt.AlignmentFlag.AlignRight
+                    | Qt.AlignmentFlag.AlignVCenter
+                )
             item.setFlags(
                 Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
             )
-            table.setItem(row, 2 + index, item)
+            table.setItem(index, column, item)
     table.blockSignals(False)
-    page._rs_file_order = files
-    page._rs_region_order = [item.get("key") for item in regions]
+    page._rs_rows = rows
+
+
+def _rs_selection_rows(ctx, page) -> list:
+    """Blank rows for the current file × Region selection (no results yet)."""
+    by_key = {item["key"]: item for item in page._rs_options}
+    files = list(page._rs_files)
+    labels = [
+        _rs_file_name(ctx, path, page._rs_task_id) for path in files
+    ]
+    rows = []
+    for key in page._rs_selected:
+        item = by_key.get(key)
+        if item is None:
+            continue
+        axes = dict(item.get("axes") or {})
+        kind = _rs_region_area_kind(item, page._rs_table_area)
+        for path, label in zip(files, labels):
+            rows.append({
+                "region_key": key,
+                "region_label": str(item.get("label") or ""),
+                "kind": kind,
+                "sample": path,
+                "sample_label": label,
+                "x": str(axes.get("x") or ""),
+                "y": str(axes.get("y") or ""),
+                "value": None,
+            })
+    return rows
 
 
 def _rs_persist(ctx, page) -> None:
-    """Save a reordered result table; the orders are part of the output."""
-    if not (page._rs_params.get("outputs") or {}).get("files"):
+    """Save a reordered result table; the row order is part of the output."""
+    if not (page._rs_params.get("outputs") or {}).get("rows"):
         return
     page._rs_params["files"] = list(page._rs_files)
     page._rs_params["regions"] = list(page._rs_selected)
+    page._rs_params["table_area"] = str(page._rs_table_area)
     if ctx.project is not None:
         ctx.project.save()
     page._rs_dirty = False
@@ -820,109 +1038,46 @@ def _rs_persist(ctx, page) -> None:
 
 
 def _rs_reorder_rows(ctx, page, source: int, target: int) -> None:
-    order = list(page._rs_file_order)
-    if not (0 <= source < len(order)):
+    pending = getattr(page, "_rs_pending", None)
+    outputs = (
+        pending if pending is not None
+        else page._rs_params.get("outputs") or {}
+    )
+    rows = list(outputs.get("rows") or [])
+    if not (0 <= source < len(rows)):
         return
-    value = order.pop(source)
+    moved = rows.pop(source)
     if target > source:
         target -= 1
-    target = max(0, min(target, len(order)))
-    order.insert(target, value)
-    page._rs_file_order = order
-    pending = getattr(page, "_rs_pending", None)
-    if pending is not None:
-        labels = {
-            path: name for path, name in zip(
-                pending.get("files") or [],
-                pending.get("file_labels") or [],
-            )
-        }
-        pending["files"] = order
-        pending["file_labels"] = [
-            labels.get(path, Path(path).name) for path in order
-        ]
-        _rs_mark_dirty(ctx, page)
-        _rs_rebuild_table(ctx, page)
-        return
-    outputs = page._rs_params.get("outputs") or {}
-    if outputs:
-        labels = {
-            path: name for path, name in zip(
-                outputs.get("files") or [],
-                outputs.get("file_labels") or [],
-            )
-        }
-        outputs["files"] = order
-        outputs["file_labels"] = [
-            labels.get(path, Path(path).name) for path in order
-        ]
+    target = max(0, min(target, len(rows)))
+    rows.insert(target, moved)
+    outputs["rows"] = rows
+    if pending is None:
         page._rs_params["outputs"] = outputs
-        _rs_mark_dirty(ctx, page)
-    _rs_rebuild_table(ctx, page)
-    _rs_persist(ctx, page)
-
-
-def _rs_column_moved(ctx, page, logical, old, new) -> None:
-    if getattr(page, "_rs_updating", False):
-        return
-    if logical in (0, 1):
-        header = page._rs_table.horizontalHeader()
-        header.blockSignals(True)
-        header.moveSection(new, old)
-        header.blockSignals(False)
-        return
-    header = page._rs_table.horizontalHeader()
-    order = [
-        header.logicalIndex(visual)
-        for visual in range(2, header.count())
-    ]
-    pending = getattr(page, "_rs_pending", None)
-    if pending is not None:
-        regions = list(pending.get("regions") or [])
-        if regions and len(order) == len(regions):
-            pending["regions"] = [regions[index - 2] for index in order]
-            _rs_mark_dirty(ctx, page)
-        _rs_rebuild_table(ctx, page)
-        return
-    regions = list((page._rs_params.get("outputs") or {}).get("regions") or [])
-    if regions and len(order) == len(regions):
-        outputs = page._rs_params.get("outputs") or {}
-        outputs["regions"] = [regions[index - 2] for index in order]
-        page._rs_params["outputs"] = outputs
-        _rs_mark_dirty(ctx, page)
+    _rs_mark_dirty(ctx, page)
     _rs_rebuild_table(ctx, page)
     _rs_persist(ctx, page)
 
 
 def _rs_copy(ctx, page) -> None:
     table = page._rs_table
-    if not _rs_current_outputs(page).get("files"):
+    if not _rs_current_outputs(page).get("rows"):
         QMessageBox.information(
             ctx.host, "Copy table", "Calculate the area table first."
         )
         return
-    if table.rowCount() == 0 or table.columnCount() <= 2:
+    if table.rowCount() == 0:
         QMessageBox.information(
             ctx.host, "Copy table", "The area table is empty."
         )
         return
-    header = table.horizontalHeader()
-    region_columns = [
-        header.logicalIndex(visual)
-        for visual in range(2, header.count())
-    ]
-    lines = ["File name\t" + "\t".join(
-        table.horizontalHeaderItem(column).text()
-        for column in region_columns
-    )]
+    lines = ["Region\tSample\tX\tY\tArea size"]
     for row in range(table.rowCount()):
-        name = table.item(row, 1)
         values = []
-        for column in region_columns:
+        for column in range(1, 6):
             cell = table.item(row, column)
             values.append(cell.text() if cell is not None else "")
-        lines.append((name.text() if name is not None else "") + "\t"
-                     + "\t".join(values))
+        lines.append("\t".join(values))
     QApplication.clipboard().setText("\n".join(lines))
     page._rs_status.setText("Copied the table.")
 
@@ -955,7 +1110,7 @@ def _rs_cleanup(ctx, page) -> None:
 
 
 def _rs_refresh(ctx, page) -> None:
-    records = _rs_image_records(ctx, page._rs_task_id)
+    records = _rs_file_records(ctx, page._rs_task_id)
     available = {rec.get("parquet") for rec in records}
     page._rs_files = [
         path for path in page._rs_files if path in available
@@ -969,7 +1124,7 @@ def _rs_refresh(ctx, page) -> None:
 
 
 class _RegionSizeWorker:
-    """Background pixel-area calculation (one x/y read per file)."""
+    """Background area calculation for image and table Regions."""
 
     def __init__(self) -> None:
         self._jobs = queue.Queue()
@@ -978,8 +1133,10 @@ class _RegionSizeWorker:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def request(self, token, ctx, task_id, files, regions) -> None:
-        self._jobs.put((token, ctx, task_id, list(files), list(regions)))
+    def request(self, token, ctx, task_id, files, regions, table_area) -> None:
+        self._jobs.put((
+            token, ctx, task_id, list(files), list(regions), str(table_area)
+        ))
 
     def poll(self):
         out = []
@@ -996,9 +1153,8 @@ class _RegionSizeWorker:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                token, ctx, task_id, files, regions = self._jobs.get(
-                    timeout=0.2
-                )
+                (token, ctx, task_id, files, regions,
+                 table_area) = self._jobs.get(timeout=0.2)
             except queue.Empty:
                 continue
             total = len(files)
@@ -1012,7 +1168,7 @@ class _RegionSizeWorker:
                 ))
                 try:
                     values, error = self._file_values(
-                        ctx, task_id, path, regions
+                        ctx, task_id, path, regions, table_area
                     )
                 except Exception as exc:  # noqa: BLE001
                     values, error = {}, str(exc)
@@ -1022,11 +1178,13 @@ class _RegionSizeWorker:
             self._results.put(("done", token))
 
     @staticmethod
-    def _file_values(ctx, task_id, path, regions):
-        """Area of each selected Region channel on one file.
+    def _file_values(ctx, task_id, path, regions, table_area):
+        """Area size of each selected Region on one file.
 
-        The converted channel record stores the number of inside pixels, so
-        no coordinates are read.  A file without a conversion record is NA.
+        Image Regions keep the old pixel count (the converted channel's
+        stored count).  Table Regions count the events of the converted
+        0/1 column, or measure the polygon area in the Region's X/Y plane.
+        A file without a conversion record is NA.
         """
         import numpy as np
 
@@ -1035,6 +1193,14 @@ class _RegionSizeWorker:
             rec = (item.get("channels") or {}).get(str(path))
             if not isinstance(rec, dict):
                 values[item["key"]] = None
+                continue
+            if str(item.get("kind") or "region") == "region_table":
+                if str(table_area) == _AREA_COORDINATE:
+                    values[item["key"]] = _rs_table_coordinate_area(
+                        item.get("region"), path
+                    )
+                else:
+                    values[item["key"]] = _rs_table_events(ctx, rec)
                 continue
             pixels = rec.get("pixels")
             if pixels is None:
@@ -1050,3 +1216,56 @@ class _RegionSizeWorker:
                 None if pixels is None else int(pixels)
             )
         return values, None
+
+
+def _rs_table_events(ctx, rec):
+    """Number of events inside a converted table Region on one file."""
+    import numpy as np
+
+    path = rec.get("abs_path")
+    column = rec.get("column")
+    if not path or not column:
+        return None
+    values = _data_outputs._region_table_column_values(
+        ctx, path, {"parquet": str(path)}, str(column)
+    )
+    if values is None:
+        return None
+    return int(np.count_nonzero(values))
+
+
+def _rs_ring_area(ring) -> float:
+    """Absolute shoelace area of one closed ring."""
+    import numpy as np
+
+    points = np.asarray(ring, dtype="float64")
+    if points.ndim != 2 or points.shape[0] < 3:
+        return 0.0
+    points = points[np.isfinite(points).all(axis=1)]
+    if points.shape[0] < 3:
+        return 0.0
+    x = points[:, 0]
+    y = points[:, 1]
+    return abs(0.5 * float(
+        np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))
+    ))
+
+
+def _rs_table_coordinate_area(region, path):
+    """Area of one Region on one file in its X/Y coordinate plane.
+
+    A Sub-region is the even-odd fill of its rings: the in-ring areas minus
+    the out-ring (hole) areas.  The rings do not cross, so the sum is exact.
+    """
+    if not isinstance(region, dict):
+        return None
+    parts = _data_regions._region_parts(region, path)
+    if parts is None:
+        return None
+    total = 0.0
+    for part in parts:
+        for ring in part.get("in") or []:
+            total += _rs_ring_area(ring)
+        for ring in part.get("out") or []:
+            total -= _rs_ring_area(ring)
+    return max(0.0, float(total))

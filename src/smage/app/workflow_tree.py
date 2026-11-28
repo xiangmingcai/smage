@@ -333,6 +333,7 @@ TASK_TYPES = {
     "unmix": ("Unmix", "#7b61ff"),
     "segmentation": ("Segmentation", "#00acc1"),
     "region": ("Region", "#00897b"),
+    "region_table": ("Region (table)", "#00796b"),
     "compensation": ("Compensation", "#fb8c00"),
     "illumination": ("Illumination Correction", "#8d6e63"),
     "feature": ("Feature Down", "#ec407a"),
@@ -369,6 +370,7 @@ ADD_MODULE_GROUPS = [
     ("Gate & select", [
         "gating",
         "region",
+        "region_table",
         "subset",
         "subsample",
     ]),
@@ -442,6 +444,7 @@ MODULE_KINDS = {
     "unmix": "generate",
     "segmentation": "generate",
     "region": "map",
+    "region_table": "map",
     "figure": "visualize",
     "heatmap": "visualize",
     "feature": "generate",

@@ -23,7 +23,7 @@ def _attach_gating_stores(ctx, task: dict) -> None:
         stack.extend(node.get("children", []))
         if ctx.project is None or not node.get("id"):
             continue
-        if node.get("type") == "region":
+        if node.get("type") in ("region", "region_table"):
             from smage.data import regions as _regions
 
             local = _regions._region_store_load(ctx, node)
@@ -104,7 +104,7 @@ def _gating_gates_for(ctx, task_def, parquet_path=None) -> list:
     gate tree no longer needs to live inside ``project.json``.  A Region
     module exposes each of its Regions as one spatial gate.
     """
-    if (task_def or {}).get("type") == "region":
+    if (task_def or {}).get("type") in ("region", "region_table"):
         # Regions are exposed downstream as converted 0/1 channels, never as
         # gates or filters.  Their internal detection gates stay private.
         return []

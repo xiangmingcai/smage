@@ -92,9 +92,12 @@ def _region_store_save(ctx, task_def, store: dict) -> None:
         cache.pop(str(path), None)
 
 
+REGION_TASK_TYPES = ("region", "region_table")
+
+
 def _region_task_store(ctx, task_def) -> dict:
     """The store for a Region task, or an empty one for other task types."""
-    if (task_def or {}).get("type") != "region":
+    if (task_def or {}).get("type") not in REGION_TASK_TYPES:
         return _empty_store()
     return _region_store_load(ctx, task_def)
 
@@ -382,6 +385,32 @@ def _region_geometry_signature(region, parquet_path) -> str:
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
 
+def _region_table_signature(store, channels, parquet_path) -> str:
+    """Hash of the Regions a Region (table) module publishes for one file.
+
+    Only Regions that are marked downstream-visible and have a Sample on the
+    file take part.  A geometry or name change makes the saved output columns
+    stale, so downstream stops listing them until the Region is converted
+    again — the same rule the image Region module uses.
+    """
+    items = []
+    for region in store.get("regions") or []:
+        region_id = str(region.get("id"))
+        entry = (channels or {}).get(region_id) or {}
+        if not entry.get("downstream_visible"):
+            continue
+        sample = (region.get("samples") or {}).get(str(parquet_path))
+        if sample is None:
+            continue
+        items.append([
+            str(region.get("name") or region_id),
+            _region_geometry_signature(region, parquet_path),
+        ])
+    items.sort()
+    payload = json.dumps(items, separators=(",", ":"))
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+
+
 def _region_write_channel(ctx, task_id, parquet_path, mask_2d,
                           region_id) -> tuple[str, int, str]:
     """Write one binary Region mask as a ``[x, y, mask]`` channel + pyramid.
@@ -484,6 +513,82 @@ def _region_channel_options(ctx, task_id) -> list:
                 "name": str(region.get("name") or region_id),
                 "region": region,
                 "files": files,
+                "kind": "region",
+                "axes": {"x": "x", "y": "y"},
+            })
+    return out
+
+
+def _region_table_channel_options(ctx, task_id) -> list:
+    """Converted, downstream-visible Regions from Region (table) modules.
+
+    Mirrors :func:`_region_channel_options` for table Regions: each entry
+    holds the per-file companion-parquet records of every converted,
+    downstream-visible Region, plus the X/Y columns the Region was drawn on.
+    """
+    out = []
+    if not task_id or ctx.project is None:
+        return out
+    from smage.data import files as _data_files
+
+    for task in _data_files._task_chain(ctx, task_id):
+        if task.get("id") == task_id or task.get("type") != "region_table":
+            continue
+        params = task.get("params") or {}
+        channels = params.get("channels") or {}
+        if not channels:
+            continue
+        store = _region_store_load(ctx, task)
+        by_id = {
+            str(region.get("id")): region
+            for region in store.get("regions") or []
+        }
+        axes = params.get("axes") or {}
+        module_name = str(task.get("name") or "Region (table)")
+        for region_id, entry in channels.items():
+            if not isinstance(entry, dict):
+                continue
+            if not entry.get("downstream_visible"):
+                continue
+            region = by_id.get(str(region_id))
+            if region is None:
+                continue
+            name = str(region.get("name") or region_id)
+            files = {}
+            for path, rec in (params.get("outputs") or {}).items():
+                if not isinstance(rec, dict) or not rec.get("rel"):
+                    continue
+                if path not in (region.get("samples") or {}):
+                    continue
+                if name not in set(rec.get("columns") or []):
+                    continue
+                if rec.get("signature") != _region_table_signature(
+                    store, channels, path
+                ):
+                    continue
+                abs_path = ctx.project.path / rec["rel"]
+                if not abs_path.is_file():
+                    continue
+                files[str(path)] = {
+                    "rel": rec["rel"],
+                    "column": name,
+                    "abs_path": str(abs_path),
+                }
+            if not files:
+                continue
+            out.append({
+                "key": f"{task.get('id')}|{region_id}",
+                "task_id": str(task.get("id")),
+                "module_name": module_name,
+                "region_id": str(region_id),
+                "name": name,
+                "region": region,
+                "files": files,
+                "kind": "region_table",
+                "axes": {
+                    "x": str(axes.get("x") or ""),
+                    "y": str(axes.get("y") or ""),
+                },
             })
     return out
 

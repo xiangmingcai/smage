@@ -62,6 +62,7 @@ nav:
       - Gate2Col: modules/gate2col.md
       - Calculation: modules/calculation.md
       - Region: modules/region.md
+      - Region (table): modules/region-table.md
       - Region Size: modules/region-size.md
       - Cluster: modules/cluster.md
       - Dimensionality Reduction: modules/dimred.md

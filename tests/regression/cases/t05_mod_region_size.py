@@ -174,6 +174,10 @@ def calculate_table() -> None:
         page._rs_options = _rs_page._rs_region_options(ctx, "rs-1")
         page._rs_selected = [item["key"] for item in page._rs_options]
         _rs_page._rs_rebuild_panels(ctx, page)
+        harness.check(
+            not page._rs_area_events.isEnabled(),
+            "table Area choices stay off for image-only selections",
+        )
         _rs_page._rs_start_calculate(ctx, page)
         harness.wait_for(
             lambda: page._rs_state is None, timeout=30,
@@ -184,42 +188,49 @@ def calculate_table() -> None:
         harness.check(outputs is not None, "the result is pending save")
         harness.eq(page._rs_params.get("outputs"), {},
                    "Calculate no longer writes the result")
-        harness.eq(len(outputs["files"]), 2)
-        harness.eq(len(outputs["regions"]), 2)
-        values = outputs["values"]
-        labels = {
-            region["key"]: region["label"]
-            for region in outputs["regions"]
-        }
-        by_label = {label: key for key, label in labels.items()}
-        a_key, b_key = by_label["A"], by_label["B"]
+        rows = outputs["rows"]
+        harness.eq(len(rows), 4, "one row per Region × Sample")
+        by = {(row["region_label"], row["sample"]): row for row in rows}
         channels = region_task["params"]["channels"]
         a_first = int(channels["r1"]["files"][first]["pixels"])
         b_first = int(channels["r2"]["files"][first]["pixels"])
         harness.check(a_first > 0 and b_first > 0)
-        harness.eq(values[first][a_key], a_first,
+        harness.eq(by[("A", first)]["value"], a_first,
                    "area comes from the converted mask")
-        harness.eq(values[first][b_key], b_first)
-        harness.eq(values[second][a_key], 0, "empty Sample is 0")
+        harness.eq(by[("B", first)]["value"], b_first)
+        harness.eq(by[("A", second)]["value"], 0, "empty Sample is 0")
         harness.check(
-            values[second][b_key] is None, "missing Sample is NA"
+            by[("B", second)]["value"] is None, "missing Sample is NA"
         )
+        harness.eq(by[("A", first)]["kind"], "pixels")
+        harness.eq(by[("A", first)]["x"], "x")
+        harness.eq(by[("A", first)]["y"], "y")
         live_region = window._find_task_by_id("reg-1")
         harness.check(
             not window._task_locked(live_region),
             "Calculate does not lock upstream modules before Save",
         )
-        # The table mirrors the same values.
+        # The table mirrors the same values in the long row layout.
         table = page._rs_table
-        order = list(page._rs_file_order)
-        first_row = order.index(first)
-        second_row = order.index(second)
-        harness.eq(table.item(first_row, 2).text(), str(a_first))
-        harness.eq(table.item(second_row, 2).text(), "0")
-        harness.eq(table.item(second_row, 3).text(), "NA")
+        harness.eq(
+            [table.horizontalHeaderItem(column).text()
+             for column in range(1, 6)],
+            ["Region", "Sample", "X", "Y", "Area size"],
+        )
+        a_first_row = next(
+            index for index, row in enumerate(rows)
+            if row["region_label"] == "A" and row["sample"] == first
+        )
+        b_second_row = next(
+            index for index, row in enumerate(rows)
+            if row["region_label"] == "B" and row["sample"] == second
+        )
+        harness.eq(table.item(a_first_row, 5).text(), str(a_first))
+        harness.eq(table.item(a_first_row, 3).text(), "x")
+        harness.eq(table.item(b_second_row, 5).text(), "NA")
         _rs_page._rs_copy(ctx, page)
         tsv = QApplication.clipboard().text()
-        harness.check(tsv.startswith("File name\t"))
+        harness.check(tsv.startswith("Region\tSample\tX\tY\tArea size"))
         harness.check("NA" in tsv and str(a_first) in tsv)
 
         # Save stores the pending result and locks upstream modules.
@@ -258,20 +269,27 @@ def reorder_table() -> None:
         harness.pump(300)
         outputs = page._rs_pending
         harness.check(outputs is not None)
-        original = list(page._rs_file_order)
+        original = [
+            (row["region_label"], row["sample"])
+            for row in outputs["rows"]
+        ]
         _rs_page._rs_reorder_rows(ctx, page, 0, len(original))
         harness.eq(
-            page._rs_file_order, [original[1], original[0]]
-        )
-        harness.eq(
-            page._rs_pending["files"], [original[1], original[0]],
-            "the row order is stored in the pending result",
+            [
+                (row["region_label"], row["sample"])
+                for row in page._rs_pending["rows"]
+            ],
+            original[1:] + original[:1],
+            "the moved row goes to the end of the pending result",
         )
         _rs_page._rs_save(ctx, page)
         harness.eq(
-            page._rs_params["outputs"]["files"],
-            [original[1], original[0]],
-            "Save stores the reordered result",
+            [
+                (row["region_label"], row["sample"])
+                for row in page._rs_params["outputs"]["rows"]
+            ],
+            original[1:] + original[:1],
+            "Save stores the reordered rows",
         )
     finally:
         e2e.close_window(window)
@@ -364,30 +382,32 @@ def multi_module() -> None:
         harness.pump(300)
         outputs = page._rs_pending
         harness.check(outputs is not None)
-        harness.eq(len(outputs["regions"]), 2)
-        values = outputs["values"][first]
-        expected = sorted([
+        rows = outputs["rows"]
+        harness.eq(len(rows), 4, "two Regions × two Samples")
+        by = {(row["region_label"], row["sample"]): row for row in rows}
+        expected = {
             int(region1["params"]["channels"]["a1"]["files"][first][
                 "pixels"
             ]),
             int(region2["params"]["channels"]["a2"]["files"][first][
                 "pixels"
             ]),
-        ])
-        harness.eq(sorted(values.values()), expected)
+        }
+        harness.eq(
+            {by[("Region 1/A", first)]["value"],
+             by[("Region 2/A", first)]["value"]},
+            expected,
+        )
         harness.check(
-            all(value is None for value in outputs["values"][second].values()),
+            by[("Region 1/A", second)]["value"] is None
+            and by[("Region 2/A", second)]["value"] is None,
             "a missing Sample is NA for both modules",
         )
-
-        original = [item["key"] for item in outputs["regions"]]
-        page._rs_table.horizontalHeader().moveSection(2, 3)
-        harness.pump(200)
-        reordered = [
-            item["key"]
-            for item in page._rs_pending["regions"]
-        ]
-        harness.eq(reordered, [original[1], original[0]])
+        harness.check(
+            by[("Region 1/A", first)]["x"] == "x"
+            and by[("Region 1/A", first)]["y"] == "y",
+            "image Region rows carry the image x/y axes",
+        )
         _rs_page._rs_save(ctx, page)
         saved = json.loads((project.path / "project.json").read_text())
         stack = list(saved["workflow"]["tasks"])
@@ -400,9 +420,8 @@ def multi_module() -> None:
             stack.extend(task.get("children") or [])
         harness.check(found is not None, "Region Size task persisted")
         harness.eq(
-            [item["key"] for item in found["params"]["outputs"]["regions"]],
-            reordered,
-            "the column order is saved with the results",
+            len(found["params"]["outputs"]["rows"]), 4,
+            "the long rows are saved with the results",
         )
     finally:
         e2e.close_window(window)
@@ -428,6 +447,8 @@ def files_required() -> None:
         harness.eq(page._rs_selected, [],
                    "a new module does not preselect Regions")
         harness.eq(page._rs_params.get("regions"), [])
+        harness.eq(page._rs_table_area, "coordinate_area",
+                   "table Regions default to Coordinate area")
         harness.eq(page._rs_save_btn.text(), "Save")
         harness.eq(page._rs_copy_btn.text(), "Copy table")
         with harness.patch_dialogs(
@@ -442,7 +463,7 @@ def files_required() -> None:
 
         names = [
             rec.get("name")
-            for rec in _rs_page._rs_image_records(ctx, "rs-1")
+            for rec in _rs_page._rs_file_records(ctx, "rs-1")
         ]
         harness.check(len(names) >= 2)
         with patch.object(
@@ -535,6 +556,252 @@ def save_results() -> None:
                       "Save locks upstream modules")
         harness.check(not page._rs_save_btn.isEnabled(),
                       "Save is disabled once stored")
+    finally:
+        e2e.close_window(window)
+
+
+def _table_project(case_id: str):
+    """A table file, a Region (table) module and a downstream Region Size."""
+    import numpy as np
+    import pandas as pd
+
+    tasks = [harness.task_def(
+        "region_table", task_id="rt-1", name="Region (table)",
+        params={"files": []},
+        children=[harness.task_def(
+            "region_size", task_id="rs-1", name="Region Size", params={},
+        )],
+    )]
+    n = 100
+    x = np.tile(np.arange(n), n)
+    y = np.repeat(np.arange(n), n)
+    frame = pd.DataFrame({
+        "x": x.astype("int32"),
+        "y": y.astype("int32"),
+        "FL1-A": np.full(n * n, 10.0).astype("float32"),
+    })
+    project = harness.new_project(case_id, rows=len(frame), tasks=tasks)
+    parquet = project.data_dir / "case.parquet"
+    frame.to_parquet(parquet, index=False)
+    project.save_columns({parquet.name: list(frame.columns)})
+    second = e2e.add_parquet(project, "second", frame)
+    project.save()
+    return project, str(parquet), str(second), frame
+
+
+def _write_table_outputs(ctx, first, frame):
+    """Store two table Regions and their converted 0/1 companion parquet."""
+    import pandas as pd
+
+    from smage.core.region_detection import region_parts_mask
+    from smage.data import files as _data_files
+
+    live = ctx._find_task_by_id("rt-1")
+    params = live.setdefault("params", {})
+    params["files"] = [first]
+    params["axes"] = {"x": "x", "y": "y"}
+    square = [[[10, 10], [20, 10], [20, 20], [10, 20]]]
+    triangle = [[[40, 10], [50, 10], [40, 20]]]
+    store = {
+        "version": 1,
+        "files": [first],
+        "gates": [],
+        "regions": [
+            {
+                "id": "t1", "name": "Square", "visible": True,
+                "samples": {first: {"visible": True, "sub_regions": [{
+                    "id": "t1s", "name": "1", "visible": True,
+                    "kind": "region", "in": square, "out": [],
+                }]}},
+            },
+            {
+                "id": "t2", "name": "Triangle", "visible": True,
+                "samples": {first: {"visible": True, "sub_regions": [{
+                    "id": "t2s", "name": "1", "visible": True,
+                    "kind": "region", "in": triangle, "out": [],
+                }]}},
+            },
+        ],
+    }
+    channels = {
+        "t1": {"downstream_visible": True, "files": {}},
+        "t2": {"downstream_visible": True, "files": {}},
+    }
+    _regions._region_store_save(ctx, live, store)
+    params["channels"] = channels
+    rel = _data_files._module_rel(ctx, "rt-1", "case_regions.parquet")
+    abs_path = ctx.project.path / rel
+    abs_path.parent.mkdir(parents=True, exist_ok=True)
+    values = {}
+    x = frame["x"].to_numpy(dtype="float64")
+    y = frame["y"].to_numpy(dtype="float64")
+    for region in store["regions"]:
+        parts = [
+            {"in": sub.get("in") or [], "out": sub.get("out") or []}
+            for sub in region["samples"][first]["sub_regions"]
+        ]
+        values[region["name"]] = region_parts_mask(parts, x, y).astype(
+            "int8"
+        )
+    pd.DataFrame(values).to_parquet(abs_path, index=False)
+    params["outputs"] = {
+        first: {
+            "rel": rel,
+            "columns": ["Square", "Triangle"],
+            "signature": _regions._region_table_signature(
+                store, channels, first
+            ),
+        },
+    }
+    ctx.project.save()
+    return store, values
+
+
+@harness.case("mod.region_size.table_regions", "L4", "region_size",
+              tags=("fast",))
+def table_region_areas() -> None:
+    """Table Regions are listed with their axes and measured per Area mode."""
+    project, first, second, frame = _table_project("region_size_table")
+    window = e2e.open_window(project)
+    try:
+        ctx = window._ctx
+        _store, masks = _write_table_outputs(ctx, first, frame)
+        page = e2e.open_page(window, "rs-1", "region_size", "Region Size")
+        options = _rs_page._rs_region_options(ctx, "rs-1")
+        harness.eq(
+            sorted(item["label"] for item in options),
+            ["Square", "Triangle"],
+        )
+        harness.check(
+            all(item["kind"] == "region_table" for item in options),
+            "table Regions report their kind",
+        )
+        harness.eq(options[0]["axes"], {"x": "x", "y": "y"},
+                   "table Regions report their X/Y columns")
+        page._rs_options = options
+        page._rs_selected = [item["key"] for item in options]
+        page._rs_files = [first, second]
+        _rs_page._rs_rebuild_panels(ctx, page)
+        harness.check(
+            page._rs_area_events.isEnabled()
+            and page._rs_area_coordinate.isEnabled(),
+            "table Area choices enable for table Regions",
+        )
+        harness.eq(page._rs_table_area, "coordinate_area")
+        _rs_page._rs_start_calculate(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is None, timeout=30,
+            message="table Region Size",
+        )
+        harness.pump(300)
+        rows = page._rs_pending["rows"]
+        harness.eq(len(rows), 4, "NA rows stay for a file without a Sample")
+        by = {(row["region_label"], row["sample"]): row for row in rows}
+        harness.eq(by[("Square", first)]["kind"], "coordinate_area")
+        harness.eq(by[("Square", first)]["value"], 100.0)
+        harness.eq(by[("Triangle", first)]["value"], 50.0)
+        harness.eq(by[("Square", first)]["x"], "x")
+        harness.eq(by[("Square", first)]["y"], "y")
+        harness.check(
+            by[("Square", second)]["value"] is None,
+            "a table Region with no Sample on a file is NA",
+        )
+        table = page._rs_table
+        square_row = next(
+            index for index, row in enumerate(rows)
+            if row["region_label"] == "Square" and row["sample"] == first
+        )
+        harness.eq(table.item(square_row, 1).text(), "Square")
+        harness.eq(table.item(square_row, 3).text(), "x")
+        harness.eq(table.item(square_row, 4).text(), "y")
+        harness.eq(table.item(square_row, 5).text(), "100")
+        harness.eq(
+            table.item(
+                next(
+                    index for index, row in enumerate(rows)
+                    if row["region_label"] == "Square"
+                    and row["sample"] == second
+                ),
+                5,
+            ).text(),
+            "NA",
+        )
+
+        # Switching to Events clears the pending table and counts events.
+        page._rs_area_events.setChecked(True)
+        harness.pump(100)
+        harness.check(page._rs_pending is None,
+                      "an Area change discards the old measurement")
+        harness.eq(page._rs_params.get("table_area"), "events")
+        _rs_page._rs_start_calculate(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is None, timeout=30,
+            message="table Region Size (events)",
+        )
+        harness.pump(300)
+        by = {
+            (row["region_label"], row["sample"]): row
+            for row in page._rs_pending["rows"]
+        }
+        harness.eq(by[("Square", first)]["kind"], "events")
+        harness.eq(
+            by[("Square", first)]["value"], int(masks["Square"].sum())
+        )
+        harness.eq(
+            by[("Triangle", first)]["value"], int(masks["Triangle"].sum())
+        )
+
+        # Save, reopen: the Area setting and the long table come back.
+        _rs_page._rs_save(ctx, page)
+        ctx._close_module_page(page)
+        harness.pump(150)
+        window._open_module("rs-1", "region_size", "Region Size")
+        harness.pump(400)
+        reopened = window.tabs.currentWidget()
+        harness.eq(reopened._rs_table_area, "events")
+        harness.check(reopened._rs_area_events.isChecked(),
+                      "the Area setting is restored")
+        harness.eq(reopened._rs_table.rowCount(), 4)
+        harness.check(
+            any(
+                reopened._rs_table.item(row, 5).text()
+                == str(int(masks["Square"].sum()))
+                for row in range(reopened._rs_table.rowCount())
+            ),
+            "the saved Events values are restored",
+        )
+    finally:
+        e2e.close_window(window)
+
+
+@harness.case("mod.region_size.migrate", "L4", "region_size",
+              tags=("fast",))
+def migrate_old_outputs() -> None:
+    """An old File × Region matrix opens as long rows with pixel areas."""
+    project, _region_task, rsize, first, _second = _two_file_project(
+        "region_size_migrate"
+    )
+    rsize["params"]["outputs"] = {
+        "files": [first],
+        "file_labels": ["nuclei.tif"],
+        "regions": [{"key": "reg-1|r1", "label": "A"}],
+        "values": {first: {"reg-1|r1": 123}},
+    }
+    project.save()
+    window = e2e.open_window(project)
+    try:
+        page = e2e.open_page(window, "rs-1", "region_size", "Region Size")
+        outputs = page._rs_params.get("outputs") or {}
+        harness.check("rows" in outputs, "old results migrate to long rows")
+        harness.eq(len(outputs["rows"]), 1)
+        row = outputs["rows"][0]
+        harness.eq(row["value"], 123)
+        harness.eq(row["kind"], "pixels")
+        harness.eq(row["x"], "x")
+        harness.eq(row["y"], "y")
+        harness.eq(page._rs_table.item(0, 1).text(), "A")
+        harness.eq(page._rs_table.item(0, 2).text(), "nuclei.tif")
+        harness.eq(page._rs_table.item(0, 5).text(), "123")
     finally:
         e2e.close_window(window)
 

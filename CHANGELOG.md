@@ -4,6 +4,79 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.7.1] — 2026-11-28
+
+### Added
+
+- **Region (table)**: a new module that detects and manages regions in table
+  data — areas of a two-column plane whose X/Y columns are chosen in the
+  **Axes** panel (linear). Detection bins each file's events into a
+  **W × H grid** over that file's own X/Y percentile range (default
+  0.1 % – 99.9 %), with one extra ring of bins for events outside the range.
+  A bin's value is the median of its events, or the median above a per-file
+  signal cut-off (**Bin value**); Signal Expansion (count-weighted smoothing,
+  Otsu / percentile / manual threshold, expansion, hole filling, minimum
+  area) traces the bins into polygons. **Internal detection gates** limit
+  where detection runs, and **Region in** / **Region out** polygons edit the
+  tree. **Convert** writes each Region as a 0/1 column into a companion
+  parquet and **Downstream visible** publishes it, so regions can be plotted,
+  aggregated and exported like any other channel. **Plot settings** colour
+  the scatter by a chosen channel with Min/Max, a sampled histogram, **Auto
+  set** and **Reset**. The Detect panel has a **file selector** for running
+  detection on a subset of the module's files.
+
+- **Region (table)** stays responsive while it detects: the preview never
+  draws more points than the plot limit and does not repaint during a run,
+  and a collapsed Region builds its hidden rows only when expanded. The
+  default **Tolerance** is now 0 bins; the **Bin threshold** hint explains
+  that a larger percentile/value lets fewer bins pass.
+- **Region (table)** detection has a **Bin value** choice: **Median (all
+  events)** (default, for cell/object-level tables) or **Median above cut-off**
+  (for dense pixel-level tables). The defaults now suit cell/object tables:
+  bin threshold **Percentile 95 %**, **Expand 1** bin. A **Show** checkbox
+  next to the grid size draws the detection grid (with its one-bin ring) on
+  the plot; it is off by default.
+
+- **Region Size** now measures Regions from **Region (table)** modules too.
+  Its table is a long table with **Region | Sample | X | Y | Area size**
+  columns (one row per Region × file, **NA** rows kept for files without a
+  conversion) and names the X/Y axes each Region was drawn on. A new **Area
+  setting** panel above **Calculate** chooses what a table Region's area
+  means: **Coordinate area** (default; exact polygon area in the Region's X/Y
+  plane) or **Events** (the converted 0/1 column's count). Image Regions keep
+  the unchanged **Pixels** value. The results panel is now titled **Area**,
+  and previously saved tables migrate to the row layout on open.
+
+### Fixed
+
+- **Region (table)** **Region in** / **Region out** now work like the image
+  Region's: a drawn polygon is combined with the Sub-region's existing area
+  (union for in, subtraction for out) and the boundary is re-traced, instead
+  of appending another even-odd ring. Overlapping polygons no longer punch a
+  hole in their overlap, an out polygon genuinely cuts, and an out that
+  removes the whole Sub-region deletes it.
+- **Region (table)**: clicking a Sub-region in the plot selects it without
+  resetting the view; selecting a row of the file already shown no longer
+  re-fits the scatter.
+- **Region (table)** remembers the Region tree's expanded rows and **Show**
+  ticks when the module is saved. Tree updates (add, delete, detect) no
+  longer expand every row or re-show hidden Regions: rows keep the state
+  they had, and only a newly detected Region opens.
+- **Region (table)** preview: unchecking **Show** now removes a Region's
+  overlay, and re-rendering the scatter no longer leaves the previous
+  overlays on the plot (viewbox items are removed explicitly, because
+  `PlotItem.clear()` does not touch them).
+- **Region polygons** keep their corners: closed-contour simplification now
+  anchors the ring at its four axis extremes before the Ramer–Douglas–Peucker
+  pass. A filled rectangle used to collapse to the midpoints of its four
+  sides, cutting every corner by half (or more) of the tolerance.
+
+### Changed
+
+- **Otsu threshold**: a flat or numerically flat distribution now returns the
+  single value instead of failing, and auto thresholding keeps cells at that
+  value instead of selecting nothing.
+
 ## [0.6.2] — 2026-11-27
 
 ### Fixed

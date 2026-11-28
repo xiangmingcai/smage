@@ -3,6 +3,25 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.7.1 — 2026-11-28
+
+- **Region (table)** is a new module for regions in table data. It detects
+  areas in a two-column X/Y plane over each file's own percentile range, with
+  a ring of bins for events outside it, and keeps them as an editable Region
+  tree. **Region in** / **Region out** polygons edit the areas, detection
+  runs in the background, and **Convert** publishes each Region as a 0/1
+  column for plotting, aggregation and export.
+- **Region Size** now measures Regions from **Region (table)** modules too,
+  in a long **Region | Sample | X | Y | Area size** table with **NA** rows
+  kept. The new **Area setting** chooses **Coordinate area** (default) or
+  **Events** for table Regions; image Regions keep their pixel area.
+- **Region in / Region out** combine a drawn polygon with the existing area
+  before re-tracing the boundary, so overlaps no longer create holes and a
+  full removal deletes the Sub-region. Region trees remember expansion and
+  Show ticks, and clicking a Sub-region keeps the current zoom.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.6.2 — 2026-11-27
 
 - **Illumination Correction** keeps the pattern's absolute position at every

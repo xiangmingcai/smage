@@ -169,6 +169,9 @@ def _columns_for(ctx, parquet_path, task_id=None) -> list:
         for name in ctx._gate2col_applied_columns(task_id, parquet_path):
             if name not in columns:
                 columns.append(name)
+        for name in ctx._region_table_applied_columns(task_id, parquet_path):
+            if name not in columns:
+                columns.append(name)
         for name in ctx._feature_up_applied_columns(task_id, parquet_path):
             if name not in columns:
                 columns.append(name)
@@ -418,6 +421,16 @@ def _column_data(ctx, task_id, parquet_path, names, extra_stages=None,
         ).items():
             if name in needed and name not in values:
                 arr = ctx._dimred_column_values(parquet_path, rec, name)
+                if arr is not None:
+                    values[name] = arr
+        # Converted Region (table) columns exposed as normal 0/1 columns.
+        for name, rec in ctx._region_table_applied_columns(
+            task_id, parquet_path
+        ).items():
+            if name in needed and name not in values:
+                arr = ctx._region_table_column_values(
+                    parquet_path, rec, name
+                )
                 if arr is not None:
                     values[name] = arr
         # Cluster label columns from upstream Cluster modules.

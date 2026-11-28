@@ -235,4 +235,4 @@ the editor until Save; the Status column still notices them and shows
 
 ## Related
 
-[Segmentation](segmentation.md) · [Region Size](region-size.md) · [Gating](gating.md) · [Figure](figure.md)
+[Segmentation](segmentation.md) · [Region (table)](region-table.md) · [Region Size](region-size.md) · [Gating](gating.md) · [Figure](figure.md)

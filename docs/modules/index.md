@@ -39,7 +39,8 @@ own settings, and passes the result down.
 | Gating | [Gating](gating.md) | Create gates and per-gate statistics |
 | Image | [Segmentation](segmentation.md) | Cellpose, StarDist or threshold masks |
 | Image | [Region](region.md) | Detect Regions and expose them downstream as 0/1 image channels |
-| Analyse | [Region Size](region-size.md) | Pixel area of each Region in each image file |
+| Table | [Region (table)](region-table.md) | Detect regions in a two-column plane and expose them as 0/1 columns |
+| Analyse | [Region Size](region-size.md) | Area of each Region in each file (pixels, events or coordinate area) |
 | Generate | [Unmix — Spectrum Extraction](unmix.md) | Build reference spectra from single stains |
 | Generate | [Unmix — Matrix Unmixing](unmix-matrix.md) | Signatures, similarity and generated unmixed channels |
 | Features | [Feature Down](feature-down.md) | Aggregate values per class into a feature table |

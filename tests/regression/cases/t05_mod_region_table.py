@@ -1,0 +1,863 @@
+"""L4: Region (table) — the Region page as its own module type.
+
+The table module starts as a copy of the image Region page, so these checks
+cover the wiring that makes it a separate module: its own task type, its own
+store, and an independent tab next to the image Region module.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import harness  # noqa: E402
+
+import numpy as np  # noqa: E402
+
+from smage.app import workflow_tree  # noqa: E402
+from smage.data import regions as _data_regions  # noqa: E402
+
+
+def _open(case_id: str, image_region: bool = False):
+    tasks = [harness.task_def(
+        "region_table", task_id="rt-1", name="Region (table)"
+    )]
+    if image_region:
+        tasks.append(harness.task_def("region", task_id="r-1", name="Region"))
+    project = harness.new_project(case_id, rows=300, tasks=tasks)
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("rt-1", "region_table", "Region (table)")
+    harness.pump(400)
+    return window, project, window.tabs.currentWidget()
+
+
+@harness.case("mod.region_table.page", "L4", "region_table", tags=("fast",))
+def page_opens() -> None:
+    """The module opens as its own type with the copied Region page."""
+    window, project, page = _open("region_table_page")
+    try:
+        harness.check(
+            page.property("task_id") == "rt-1", "the tab shows the task"
+        )
+        harness.eq(window.tabs.tabText(window.tabs.currentIndex()),
+                   "Region (table)")
+        harness.check(
+            hasattr(page, "_region_store") and hasattr(page, "_region_files"),
+            "the module builds the Region page",
+        )
+        harness.eq(
+            workflow_tree.TASK_TYPES["region_table"][0], "Region (table)"
+        )
+        harness.check(
+            "region_table" in workflow_tree.ADDABLE_TYPES,
+            "the Add Module dialog offers Region (table)",
+        )
+        store_path = _data_regions._region_store_path(
+            window._ctx, {"id": "rt-1", "type": "region_table"}
+        )
+        harness.check(
+            store_path is not None
+            and "Module" in store_path.parts
+            and store_path.name == "regions.json",
+            f"the store lives in the module folder: {store_path}",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.store", "L4", "region_table", tags=("fast",)
+)
+def store_is_per_module() -> None:
+    """The table module keeps its own Region store, next to image Regions."""
+    window, project, page = _open("region_table_store", image_region=True)
+    try:
+        ctx = window._ctx
+        table_task = ctx._find_task_by_id("rt-1")
+        harness.check(
+            table_task is not None
+            and table_task.get("type") == "region_table",
+            "the table task exists",
+        )
+        harness.check(
+            table_task.get("type") in _data_regions.REGION_TASK_TYPES,
+            "the Region store accepts the table type",
+        )
+        store = page._region_store
+        harness.check(
+            isinstance(store, dict) and "regions" in store,
+            "the page loaded its own store",
+        )
+        store_path = _data_regions._region_store_path(ctx, table_task)
+        harness.check(
+            store_path is not None
+            and str(store_path.parent).endswith("rt-1"),
+            f"the store lives in the module folder: {store_path}",
+        )
+        # The image Region module keeps a separate store and task.
+        image_task = ctx._find_task_by_id("r-1")
+        harness.check(
+            image_task is not None and image_task.get("type") == "region",
+            "the image Region module is untouched",
+        )
+        harness.check(
+            _data_regions._region_store_path(ctx, image_task)
+            != store_path,
+            "the two modules do not share a store file",
+        )
+    finally:
+        harness.close_window(window)
+
+
+def _grid_case(case_id: str, two_files: bool = False):
+    """A 100x100 grid with one bright patch (x 20–39, y 60–79)."""
+    import numpy as np
+    import pandas as pd
+
+    n = 100
+    x = np.tile(np.arange(n), n)
+    y = np.repeat(np.arange(n), n)
+    signal = np.full(n * n, 10.0)
+    bright = (x >= 20) & (x < 40) & (y >= 60) & (y < 80)
+    signal[bright] = 1000.0
+    frame = pd.DataFrame({
+        "x": x.astype("int32"),
+        "y": y.astype("int32"),
+        "FL1-A": signal.astype("float32"),
+    })
+    project = harness.new_project(case_id, rows=len(frame), tasks=[harness.task_def(
+        "region_table", task_id="rt-1", name="Region (table)",
+        children=[harness.task_def("gating", task_id="g-1", name="Gating")],
+    )])
+    parquet = project.data_dir / "case.parquet"
+    frame.to_parquet(parquet, index=False)
+    columns = {parquet.name: list(frame.columns)}
+    processed = project.workflow["tasks"][0].setdefault("params", {}).get(
+        "processed"
+    ) or []
+    if two_files:
+        second = project.data_dir / "second.parquet"
+        frame.to_parquet(second, index=False)
+        columns[second.name] = list(frame.columns)
+        processed.append({
+            "name": "second.fcs",
+            "source": "",
+            "parquet": str(second),
+            "rows": int(len(frame)),
+        })
+        project.workflow["tasks"][0]["params"]["processed"] = processed
+    project.save_columns(columns)
+    project.save()
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("rt-1", "region_table", "Region (table)")
+    harness.pump(300)
+    page = window.tabs.currentWidget()
+    ctx = window._ctx
+    from smage.modules.region_table import page as rt
+
+    page._region_files = [str(parquet)]
+    page._region_store["files"] = [str(parquet)]
+    page._region_preview["file"] = str(parquet)
+    page._region_detect_files = [str(parquet)]
+    page._region_axes.update({
+        "x": "x", "y": "y",
+        "x_scale": {"method": "linear"},
+        "y_scale": {"method": "linear"},
+    })
+    page._region_detect.update({
+        "signal": "FL1-A", "grid_w": 50, "grid_h": 50,
+        "range_lo": 0.1, "range_hi": 99.9, "cutoff_top": 10.0,
+        "min_events": 1, "smooth": 0.0, "expand": 0,
+        "fill_holes": True, "fill_max_area": 0,
+        "min_area": 2, "tolerance": 0.0,
+        "threshold_mode": "otsu", "percentile": 70.0, "threshold": 0.0,
+    })
+    rt._region_rebuild_axes(ctx, page)
+    rt._region_rebuild_files(ctx, page)
+    rt._region_rebuild_detect_panel(ctx, page)
+    rt._region_switch_file(ctx, page, str(parquet))
+    harness.pump(300)
+    return window, project, page, ctx, str(parquet), rt
+
+
+@harness.case(
+    "mod.region_table.detect_convert", "L4", "region_table", tags=("fast",)
+)
+def detect_and_convert() -> None:
+    """Detection finds the bright patch and Convert publishes its column."""
+    import numpy as np
+
+    window, _project, page, ctx, parquet, rt = _grid_case("rt_detect")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        regions = page._region_store.get("regions") or []
+        harness.check(len(regions) == 1, f"one Region was created: {len(regions)}")
+        region = regions[0]
+        sample = (region.get("samples") or {}).get(parquet)
+        harness.check(sample is not None, "the file has a Sample")
+        subs = sample.get("sub_regions") or []
+        harness.check(bool(subs), "the bright patch became sub-region(s)")
+        xs = [point[0] for sub in subs for ring in sub.get("in") or [] for point in ring]
+        ys = [point[1] for sub in subs for ring in sub.get("in") or [] for point in ring]
+        harness.check(
+            15.0 <= min(xs) and max(xs) <= 45.0,
+            f"x extent is around the patch: {min(xs)}…{max(xs)}",
+        )
+        harness.check(
+            55.0 <= min(ys) and max(ys) <= 85.0,
+            f"y extent is around the patch: {min(ys)}…{max(ys)}",
+        )
+        # A cell's value is the median of its signals above the top-10%
+        # cut-off; the bright patch passes and the background does not.
+        harness.check(
+            all(len(ring) >= 3 for sub in subs for ring in sub.get("in") or []),
+            "rings are polygons in data coordinates",
+        )
+
+        rt._region_convert_channel(ctx, page, region["id"])
+        harness.wait_for(
+            lambda: page._region_channel_state is None, timeout=60,
+            message="conversion to finish",
+        )
+        rt._region_set_downstream_visible(ctx, page, region["id"], True)
+        harness.pump(200)
+        columns = ctx._column_data("g-1", parquet, [region["name"]])
+        harness.check(
+            region["name"] in columns,
+            "the converted Region is a downstream column",
+        )
+        values = np.asarray(columns[region["name"]])
+        inside = values > 0
+        # The patch holds 400 events; smoothing and the cell-sized polygon
+        # add a border, so the column covers them plus a margin.
+        # Marching squares rounds the mask's corners by half a cell, so a
+        # few corner points of the synthetic patch fall outside the traced
+        # polygon; the rest of the patch must be inside.
+        harness.check(
+            380 <= int(inside.sum()) <= 900,
+            f"the patch events are inside: {int(inside.sum())}",
+        )
+        x = ctx._column_data("g-1", parquet, ["x"])["x"]
+        y = ctx._column_data("g-1", parquet, ["y"])["y"]
+        harness.check(
+            bool(np.all((x[inside] >= 14) & (x[inside] < 46))),
+            "no inside row lies outside the patch margin in x",
+        )
+        harness.check(
+            bool(np.all((y[inside] >= 54) & (y[inside] < 86))),
+            "no inside row lies outside the patch margin in y",
+        )
+        # A patch centre is inside; a far corner is not.
+        centre = (x == 30) & (y == 70)
+        corner = (x == 0) & (y == 0)
+        harness.check(bool(inside[centre][0]), "the patch centre is inside")
+        harness.check(not bool(inside[corner][0]), "a far corner is outside")
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.axis_column", "L4", "region_table", tags=("fast",)
+)
+def axis_column_clears_regions() -> None:
+    """Changing an axis column asks first, then clears the Region tree."""
+    from PySide6.QtWidgets import QMessageBox
+
+    window, _project, page, ctx, parquet, rt = _grid_case("rt_axis")
+    try:
+        rt._region_add_region(ctx, page)
+        region = page._region_store["regions"][-1]
+        region.setdefault("samples", {})[parquet] = {
+            "visible": True, "sub_regions": [],
+        }
+        combo = page._region_axes_combos["x"]
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItems(["x", "y", "FL1-A"])
+        combo.setCurrentIndex(0)
+        combo.blockSignals(False)
+        with harness.patch_dialogs(
+            rt, question=QMessageBox.StandardButton.Yes
+        ):
+            combo.setCurrentIndex(2)
+        harness.pump(100)
+        harness.check(
+            not page._region_store.get("regions"),
+            "changing the X column cleared the Regions",
+        )
+        harness.check(
+            page._region_axes.get("x") == "FL1-A",
+            "the new axis column is in use",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.gate_geometry", "L4", "region_table", tags=("fast",)
+)
+def gate_geometry_roundtrip() -> None:
+    """Gates live in data coordinates and draw in the transformed plane."""
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_gate")
+    try:
+        page._region_axes["x_scale"] = {"method": "log10"}
+        page._region_axes["y_scale"] = {"method": "linear"}
+        gate = {"type": "rect", "pos": [2.0, 3.0], "size": [5.0, 7.0]}
+        plot = rt._region_gate_plot_geometry(page, gate)
+        back = rt._region_gate_data_geometry(page, plot)
+        harness.check(
+            abs(back["pos"][0] - 2.0) < 1e-9
+            and abs(back["pos"][1] - 3.0) < 1e-9
+            and abs(back["size"][0] - 5.0) < 1e-9
+            and abs(back["size"][1] - 7.0) < 1e-9,
+            f"rect gate round-trips: {back}",
+        )
+        polygon = {
+            "type": "polygon",
+            "points": [[2.0, 2.0], [10.0, 2.0], [10.0, 20.0], [2.0, 20.0]],
+        }
+        plot = rt._region_gate_plot_geometry(page, polygon)
+        back = rt._region_gate_data_geometry(page, plot)
+        harness.check(
+            np.allclose(back["points"], polygon["points"]),
+            f"polygon gate round-trips: {back['points']}",
+        )
+        harness.check(
+            abs(plot["points"][1][0] - 1.0) < 1e-9,
+            "the x axis is drawn in log10 space",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.persistence", "L4", "region_table", tags=("fast",)
+)
+def persistence() -> None:
+    """Save, close and reopen keeps the Regions, axes and converted column."""
+    window, _project, page, ctx, parquet, rt = _grid_case("rt_persist")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        region = (page._region_store.get("regions") or [])[0]
+        rt._region_convert_channel(ctx, page, region["id"])
+        harness.wait_for(
+            lambda: page._region_channel_state is None, timeout=60,
+            message="conversion to finish",
+        )
+        rt._region_set_downstream_visible(ctx, page, region["id"], True)
+        rt._region_set_image_levels(ctx, page, 500.0, 1200.0)
+        harness.pump(150)
+        rt._region_save_now(ctx, page)
+        ctx._close_module_page(page)
+        harness.pump(150)
+        window._open_module("rt-1", "region_table", "Region (table)")
+        harness.pump(400)
+        reopened = window.tabs.currentWidget()
+        harness.check(
+            reopened is not page,
+            "the module was reopened as a new page",
+        )
+        regions = reopened._region_store.get("regions") or []
+        harness.check(len(regions) == 1, "the Region tree was restored")
+        harness.check(
+            reopened._region_axes.get("x") == "x"
+            and reopened._region_axes.get("y") == "y",
+            "the axes were restored",
+        )
+        harness.check(
+            reopened._region_detect.get("grid_w") == 50,
+            "the detection settings were restored",
+        )
+        harness.check(
+            reopened._region_preview.get("channel") == "FL1-A"
+            and reopened._region_preview.get("channel_max") == 1200.0,
+            "the preview channel and its levels were restored",
+        )
+        exposed = ctx._region_table_applied_columns("g-1", parquet)
+        harness.check(
+            regions[0]["name"] in exposed,
+            "the converted column is still published downstream",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.plot_channel", "L4", "region_table", tags=("fast",)
+)
+def plot_channel() -> None:
+    """Plot settings choose the colour channel and its Min/Max window."""
+    from PySide6.QtWidgets import QPushButton
+
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_plot")
+    try:
+        combo = page._region_channel_combo
+        harness.check(
+            combo.currentText() == "FL1-A",
+            f"the preview channel defaults to a non-axis column: "
+            f"{combo.currentText()}",
+        )
+        item = page._region_scatter_item
+        harness.check(item is not None, "the scatter was drawn")
+        brushes = item.data["brush"]
+        distinct = len({id(brush) for brush in brushes})
+        harness.check(
+            distinct >= 2,
+            f"points are coloured by the channel: {distinct} colour(s)",
+        )
+        # A window above every value maps all points to one colour, so the
+        # Min/Max fields really drive the colour range.
+        rt._region_set_image_levels(ctx, page, 5000.0, 6000.0)
+        harness.pump(200)
+        item = page._region_scatter_item
+        brushes = item.data["brush"]
+        harness.check(
+            len({id(brush) for brush in brushes}) == 1,
+            "a Min/Max window above the data clamps every point",
+        )
+        buttons = [b.text() for b in page.findChildren(QPushButton)]
+        harness.check("Auto set" in buttons, "the Auto set button exists")
+        harness.check("Reset" in buttons, "the Reset button exists")
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.detect_files", "L4", "region_table", tags=("fast",)
+)
+def detect_files_subset() -> None:
+    """Detection runs only on the files chosen in the Detect panel."""
+    window, _project, page, ctx, parquet, rt = _grid_case(
+        "rt_files", two_files=True
+    )
+    try:
+        second = str(Path(parquet).parent / "second.parquet")
+        page._region_files = [parquet, second]
+        page._region_store["files"] = [parquet, second]
+        page._region_detect_files = [second]
+        page._region_detect["files"] = [second]
+        rt._region_rebuild_files(ctx, page)
+        rt._region_rebuild_detect_panel(ctx, page)
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        region = page._region_store["regions"][-1]
+        samples = list((region.get("samples") or {}).keys())
+        harness.check(
+            samples == [second],
+            f"only the chosen file has a Sample: {samples}",
+        )
+        harness.check(
+            page._region_detect_files_btn is not None
+            and "1 / 2" in page._region_detect_files_btn.text(),
+            f"the button shows the subset: "
+            f"{page._region_detect_files_btn.text()}",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.show_toggle", "L4", "region_table", tags=("fast",)
+)
+def show_toggle() -> None:
+    """Hiding a Region removes its overlay and nothing accumulates."""
+    from PySide6.QtWidgets import QGraphicsPathItem
+
+    window, _project, page, ctx, parquet, rt = _grid_case("rt_show")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        harness.check(
+            bool(page._region_overlay_items), "the Region has an overlay"
+        )
+        region = page._region_store["regions"][-1]
+        region["visible"] = False
+        rt._region_render_overlays(ctx, page)
+        harness.check(
+            not page._region_overlay_items,
+            "unchecking Show removes the overlay items",
+        )
+        paths = [
+            item for item in page._region_viewbox.childItems()
+            if isinstance(item, QGraphicsPathItem)
+        ]
+        harness.check(not paths, f"no stale overlay is left: {len(paths)}")
+        # Re-rendering must not stack another copy of the overlay.
+        region["visible"] = True
+        rt._region_render_overlays(ctx, page)
+        first = len(page._region_overlay_items)
+        rt._region_render_image(ctx, page)
+        harness.pump(150)
+        harness.check(
+            len(page._region_overlay_items) <= first,
+            f"a re-render does not add copies: {len(page._region_overlay_items)}"
+            f" vs {first}",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.axes_linear", "L4", "region_table", tags=("fast",)
+)
+def axes_linear() -> None:
+    """The Axes panel offers columns only (no display transform)."""
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_linear")
+    try:
+        harness.check(
+            page._region_axes.get("x_scale") == {"method": "linear"}
+            and page._region_axes.get("y_scale") == {"method": "linear"},
+            f"the axes are linear: {page._region_axes}",
+        )
+        harness.check(
+            not getattr(page, "_region_axes_scales", {}),
+            "there are no transform combo boxes",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.cell_value", "L4", "region_table", tags=("fast",)
+)
+def cell_value_modes() -> None:
+    """'Median (all events)' uses every event; the cut-off mode does not."""
+    window, _project, page, ctx, parquet, rt = _grid_case("rt_cell")
+    try:
+        detect = page._region_detect
+        base = {
+            "ctx": ctx,
+            "task_id": page._region_task_id,
+            "x": "x", "y": "y",
+            "x_scale": {"method": "linear"},
+            "y_scale": {"method": "linear"},
+            "signal": "FL1-A",
+            "grid_w": 50, "grid_h": 50,
+            "range_lo": 0.1, "range_hi": 99.9,
+            "cutoff_top": 10.0,
+            "min_events": 1, "smooth": 0.0, "expand": 0,
+            "fill_holes": False, "fill_max_area": 0,
+            "min_area": 1, "tolerance": 0.5,
+            "threshold_mode": "percentile", "percentile": 95.0,
+            "threshold": 0.0,
+            "gates": [], "per_file": {}, "gate_id": None,
+        }
+        worker = rt._RegionDetectWorker
+        stats_all = {}
+        for mode in ("median_all", "median_above"):
+            job = dict(base, cell_value=mode)
+            parts, error, used, stats = worker._detect_file(
+                job, parquet, lambda *a, **k: None
+            )
+            harness.check(error is None, f"{mode}: {error}")
+            stats_all[mode] = stats["cells"]
+        # With the 10% cut-off only the bright patch cells remain; using all
+        # events also fills the background cells, so many more cells have
+        # data.
+        harness.check(
+            stats_all["median_all"] > stats_all["median_above"],
+            f"all events fill more cells: {stats_all}",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.detection_defaults", "L4", "region_table",
+    tags=("fast",),
+)
+def detection_defaults() -> None:
+    """New modules start with the cell-table friendly detection defaults."""
+    from PySide6.QtWidgets import QComboBox
+
+    window, _project, page = _open("rt_defaults")
+    try:
+        detect = page._region_detect
+        harness.eq(detect.get("cell_value"), "median_all")
+        harness.eq(detect.get("threshold_mode"), "percentile")
+        harness.check(
+            float(detect.get("percentile")) == 95.0,
+            f"default percentile: {detect.get('percentile')}",
+        )
+        harness.eq(int(detect.get("expand")), 1)
+        combos = page.findChildren(QComboBox)
+        harness.check(
+            any(c.findData("median_above") >= 0 for c in combos),
+            "the Detect panel offers both cell-value modes",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.grid_show", "L4", "region_table", tags=("fast",)
+)
+def grid_show() -> None:
+    """The Show checkbox draws the detection grid and removes it again."""
+    from PySide6.QtWidgets import QCheckBox
+
+    window, _project, page, ctx, parquet, rt = _grid_case("rt_grid")
+    try:
+        box = next(
+            b for b in page.findChildren(QCheckBox) if b.text() == "Show"
+        )
+        harness.check(not box.isChecked(), "the grid starts hidden")
+        harness.check(
+            not page._region_grid_items, "no grid item before showing"
+        )
+        box.setChecked(True)
+        harness.pump(400)
+        harness.check(
+            bool(page._region_grid_items),
+            "the grid is drawn after Show is checked",
+        )
+        geometry = rt._rt_grid_geometry(
+            ctx, page._region_task_id, parquet, "x", "y",
+            {"method": "linear"}, {"method": "linear"},
+            0.1, 99.9, 50, 50,
+        )
+        rect = page._region_grid_items[0].path().boundingRect()
+        harness.check(
+            abs(rect.left()
+                - (geometry["x_lo"] - geometry["cell_w"])) < 0.2
+            and abs(rect.right()
+                    - (geometry["x_hi"] + geometry["cell_w"])) < 0.2
+            and abs(rect.top()
+                    - (geometry["y_lo"] - geometry["cell_h"])) < 0.2
+            and abs(rect.bottom()
+                    - (geometry["y_hi"] + geometry["cell_h"])) < 0.2,
+            f"the grid covers the analysis extent: {rect}",
+        )
+        box.setChecked(False)
+        harness.pump(400)
+        harness.check(
+            not page._region_grid_items,
+            "unchecking Show removes the grid",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.tree_state", "L4", "region_table", tags=("fast",)
+)
+def tree_state() -> None:
+    """The tree remembers expansion and Show state across updates and saves."""
+    from PySide6.QtCore import Qt
+
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_tree")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        tree = page._region_tree
+        top = tree.topLevelItem(0)
+        harness.check(
+            top.isExpanded(),
+            "a freshly detected Region is shown expanded",
+        )
+        tree.collapseItem(top)
+        top.setCheckState(1, Qt.CheckState.Unchecked)
+        rt._region_rebuild_region_tree(ctx, page)
+        top = tree.topLevelItem(0)
+        harness.check(
+            not top.isExpanded(),
+            "a rebuild keeps the row collapsed",
+        )
+        harness.check(
+            top.childCount() == 0,
+            "a collapsed Region does not build its hidden rows",
+        )
+        top.setExpanded(True)
+        harness.pump(100)
+        harness.check(
+            top.childCount() > 0,
+            "expanding the Region builds its rows",
+        )
+        tree.collapseItem(top)
+        harness.check(
+            top.checkState(1) == Qt.CheckState.Unchecked,
+            "a rebuild keeps the row unchecked",
+        )
+        # Adding another Region must not expand or check the first one.
+        rt._region_add_region(ctx, page)
+        harness.pump(150)
+        top = tree.topLevelItem(0)
+        harness.check(
+            not top.isExpanded()
+            and top.checkState(1) == Qt.CheckState.Unchecked,
+            "adding a Region leaves the existing row as it was",
+        )
+        # Save and reopen: both states survive.
+        rt._region_save_now(ctx, page)
+        ctx._close_module_page(page)
+        harness.pump(150)
+        window._open_module("rt-1", "region_table", "Region (table)")
+        harness.pump(400)
+        reopened = window.tabs.currentWidget()
+        top = reopened._region_tree.topLevelItem(0)
+        harness.check(
+            not top.isExpanded(),
+            "the collapsed state survives a save and reopen",
+        )
+        harness.check(
+            top.checkState(1) == Qt.CheckState.Unchecked,
+            "the unchecked state survives a save and reopen",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.click_keeps_zoom", "L4", "region_table", tags=("fast",)
+)
+def click_keeps_zoom() -> None:
+    """Clicking a Sub-region selects it without resetting the view."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtWidgets import QGraphicsSceneMouseEvent
+
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_clickzoom")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        viewbox = page._region_plot_widget.getPlotItem().getViewBox()
+        viewbox.setRange(xRange=(15.0, 45.0), yRange=(55.0, 85.0), padding=0)
+        harness.pump(100)
+        scene_pos = viewbox.mapViewToScene(QPointF(30.0, 70.0))
+        event = QGraphicsSceneMouseEvent(QEvent.Type.GraphicsSceneMousePress)
+        event.setButton(Qt.MouseButton.LeftButton)
+        event.setButtons(Qt.MouseButton.LeftButton)
+        event.setScenePos(scene_pos)
+        event.setPos(scene_pos)
+        rt._region_on_image_click(ctx, page, event)
+        harness.pump(100)
+        harness.check(
+            page._region_selected_sub_id is not None,
+            "the click selected a Sub-region",
+        )
+        x_range, y_range = viewbox.viewRange()
+        harness.check(
+            abs(x_range[0] - 15.0) < 0.5 and abs(x_range[1] - 45.0) < 0.5
+            and abs(y_range[0] - 55.0) < 0.5 and abs(y_range[1] - 85.0) < 0.5,
+            f"the view kept its zoom: {x_range} {y_range}",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.region_in_out", "L4", "region_table", tags=("fast",)
+)
+def region_in_out_booleans() -> None:
+    """Region in unions and Region out subtracts, like the image module.
+
+    Appending raw rings made two overlapping in-polygons leave an even-odd
+    hole in their overlap, and a Region out that covered the whole area left
+    an empty Sub-region behind.  Every edit now combines the polygon with the
+    existing area and re-traces the boundary.
+    """
+    from PySide6.QtCore import QPointF
+    from smage.core.region_detection import region_parts_mask
+
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_in_out")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        region = (page._region_store.get("regions") or [])[0]
+        path = next(iter(region.get("samples") or {}))
+        sub = region["samples"][path]["sub_regions"][0]
+
+        class _FakeRoi:
+            def __init__(self, polygon):
+                self._polygon = polygon
+
+            def pos(self):
+                return QPointF(0.0, 0.0)
+
+            def getState(self):
+                return {
+                    "points": [
+                        QPointF(float(x), float(y))
+                        for x, y in self._polygon
+                    ]
+                }
+
+        def inside(points) -> list[bool]:
+            return [
+                bool(value)
+                for value in region_parts_mask(
+                    [sub],
+                    np.asarray([point[0] for point in points]),
+                    np.asarray([point[1] for point in points]),
+                )
+            ]
+
+        page._region_region_target = {
+            "region": region.get("id"), "sample": path,
+            "sub": sub.get("id"), "key": "region_in",
+        }
+        page._region_region_tool = "region_in"
+        rt._region_on_region_shape(
+            ctx, page, "region_in",
+            _FakeRoi([[30.0, 60.0], [70.0, 60.0], [70.0, 90.0], [30.0, 90.0]]),
+        )
+        harness.check(
+            len(sub.get("in") or []) == 1,
+            f"the union re-traced one in ring: {len(sub.get('in') or [])}",
+        )
+        overlap, added, outside = inside(
+            [(35.0, 70.0), (50.0, 80.0), (5.0, 5.0)]
+        )
+        harness.check(overlap, "overlapping Region in polygons stay filled")
+        harness.check(added, "Region in adds the drawn area")
+        harness.check(not outside, "Region in does not add elsewhere")
+
+        page._region_region_target = {
+            "region": region.get("id"), "sample": path,
+            "sub": sub.get("id"), "key": "region_out",
+        }
+        page._region_region_tool = "region_out"
+        with harness.patch_dialogs(rt):
+            rt._region_on_region_shape(
+                ctx, page, "region_out",
+                _FakeRoi([[-10.0, -10.0], [110.0, -10.0],
+                          [110.0, 110.0], [-10.0, 110.0]]),
+            )
+        harness.check(
+            sub not in (region["samples"][path].get("sub_regions") or []),
+            "a Region out that removes everything deletes the Sub-region",
+        )
+        harness.check(
+            page._region_selected_sub_id is None,
+            "the deleted Sub-region is no longer selected",
+        )
+    finally:
+        harness.close_window(window)
+
+
+if __name__ == "__main__":
+    raise SystemExit(harness.main())
