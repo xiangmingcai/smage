@@ -2,15 +2,14 @@
 
 ## Highlights
 
-- **Region (table)** converted columns stay visible in downstream Gating and
-  Figure modules when the Region was drawn on a **Feature Down** output. The
-  feature output path was built from its saved relative name while the
-  module's records are decoded (and case-canonicalised) from `project://`
-  values; when the saved spelling differed — for example in a project created
-  or synced on a case-sensitive file system — the lookup missed and the
-  column disappeared, although Region Size still listed it. Feature output
-  paths are now canonicalised, and the Region adapters compare path keys so
-  case differences cannot hide a column.
+- **Imported images** keep their display pyramid when a project is copied to
+  another computer. Copies usually preserve the parquet bytes but not its
+  modification time; the image index was then rejected and every image plot
+  showed “No image index — re-import if this is an image.” A stored index is
+  now accepted when the file size, row count and channel names still match,
+  and the new timestamp is written back to its manifest. A genuinely
+  rewritten file is still rejected, and rejected indexes are recorded in the
+  project log for diagnosis.
 
 ## Downloads
 

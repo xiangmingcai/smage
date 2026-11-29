@@ -362,6 +362,30 @@ def _image_load_level(parquet_path, info):
     return np.load(_image_index_dir(parquet_path) / info["file"])
 
 
+def _image_log_rejected(parquet_path, manifest) -> None:
+    """Record why a stored index was ignored (shown in the project log)."""
+    try:
+        st = Path(parquet_path).stat()
+        size, mtime = int(st.st_size), float(st.st_mtime)
+    except OSError:
+        size, mtime = None, None
+    try:
+        from smage.runlog import runlog
+
+        runlog.info(
+            "image_index.rejected",
+            file=str(parquet_path),
+            version=manifest.get("version"),
+            manifest_size=manifest.get("file_size"),
+            file_size=size,
+            manifest_mtime=manifest.get("file_mtime"),
+            file_mtime=mtime,
+            metadata_ok=_image_metadata_matches(parquet_path, manifest),
+        )
+    except Exception:  # noqa: BLE001 - diagnostics must never break a plot
+        pass
+
+
 def _ensure_image_index(ctx, parquet_path):
     """Return the cached index entry for a file, or None when it has none.
 
@@ -388,19 +412,75 @@ def _ensure_image_index(ctx, parquet_path):
         ent = {"manifest": manifest, "levels": {}}
         cache[parquet_path] = ent
         return ent
+    if manifest is not None:
+        _image_log_rejected(parquet_path, manifest)
+    else:
+        try:
+            from smage.runlog import runlog
+
+            if (_image_index_dir(parquet_path) / "manifest.json").exists():
+                runlog.info(
+                    "image_index.unreadable", file=str(parquet_path)
+                )
+        except Exception:  # noqa: BLE001 - diagnostics only
+            pass
     return None
+
+
+def _image_metadata_matches(parquet_path, manifest) -> bool:
+    """Whether a file still matches an index whose mtime changed.
+
+    A project copied between disks or computers keeps the parquet bytes but
+    the copy often does not preserve the modification time.  A real rewrite
+    changes the file size (checked by the caller), the row count or the
+    channel names, so compare those cheap metadata — never pixel data.
+    """
+    try:
+        import pyarrow.parquet as pq
+
+        pf = pq.ParquetFile(parquet_path)
+        names = set(pf.schema_arrow.names)
+        if int(pf.metadata.num_rows) != int(manifest.get("total") or -1):
+            return False
+        return all(
+            str(name) in names
+            for name in manifest.get("color_cols") or []
+        )
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _image_write_manifest(parquet_path, manifest) -> None:
+    """Best-effort rewrite of an index manifest (refresh a copied stamp)."""
+    import json
+
+    try:
+        with open(
+            _image_index_dir(parquet_path) / "manifest.json",
+            "w", encoding="utf-8",
+        ) as fh:
+            json.dump(manifest, fh)
+    except OSError:
+        pass
 
 
 def _image_index_valid(ctx, parquet_path, manifest):
     try:
         st = Path(parquet_path).stat()
-        return (
-            manifest.get("version") == 2
-            and manifest.get("file_size") == int(st.st_size)
-            and abs(manifest.get("file_mtime", 0.0) - st.st_mtime) < 1e-6
-        )
     except Exception:
         return False
+    if manifest.get("version") != 2:
+        return False
+    if manifest.get("file_size") != int(st.st_size):
+        return False
+    if abs(manifest.get("file_mtime", 0.0) - st.st_mtime) >= 1e-6:
+        if not _image_metadata_matches(parquet_path, manifest):
+            return False
+        # Bytes match and only the timestamp moved (a copy): keep the index
+        # and refresh its stamp so later checks are exact.
+        manifest["file_mtime"] = float(st.st_mtime)
+        _image_write_manifest(parquet_path, manifest)
+    return True
 
 
 def _stored_pyramid_ok(ctx, rec) -> bool:

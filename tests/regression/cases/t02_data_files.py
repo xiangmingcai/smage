@@ -105,6 +105,63 @@ def image_index_rebuilt() -> None:
         _close(window)
 
 
+@harness.case("data.image_index.copied", "L2", "data", tags=("fast",))
+def image_index_survives_copy() -> None:
+    """A copied project keeps its image index when only the mtime moved.
+
+    Copying a project between disks or computers often does not preserve the
+    parquet's modification time.  The index used to be discarded then, so an
+    imported image showed "no image index" on the other machine.
+    """
+    import os
+
+    import numpy as np
+    import pandas as pd
+
+    from smage.data.image_index import (
+        _build_image_index_files,
+        _ensure_image_index,
+        _image_load_manifest,
+    )
+
+    window, project = _open("data_index_copied")
+    try:
+        path = project.data_dir / "copied.parquet"
+        grid = np.arange(32 * 32)
+        pd.DataFrame({
+            "x": (grid % 32).astype("int32"),
+            "y": (grid // 32).astype("int32"),
+            "channel": np.ones(grid.size, dtype="float32"),
+        }).to_parquet(path, index=False)
+        _build_image_index_files(str(path))
+        ctx = window._ctx
+        harness.check(
+            _ensure_image_index(ctx, str(path)) is not None,
+            "the index exists before the copy",
+        )
+        stamp = path.stat().st_mtime + 60.0
+        os.utime(path, (stamp, stamp))
+        ctx._image_index_cache = {}
+        ent = _ensure_image_index(ctx, str(path))
+        harness.check(ent is not None, "the copied file keeps its index")
+        harness.eq(
+            float(ent["manifest"]["file_mtime"]), float(stamp),
+            "the manifest stamp is refreshed",
+        )
+        harness.eq(
+            float(_image_load_manifest(ctx, str(path))["file_mtime"]),
+            float(stamp),
+            "the new stamp is written back",
+        )
+        level = ctx._image_level_2d(str(path), 2)
+        harness.check(
+            level is not None and level.shape[2] == 3,
+            "the copied pyramid still loads",
+        )
+    finally:
+        _close(window)
+
+
 @harness.case("data.files.chain", "L2", "data", tags=("smoke",))
 def task_chain() -> None:
     tasks = [harness.task_def(

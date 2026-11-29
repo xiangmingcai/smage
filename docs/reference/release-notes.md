@@ -3,6 +3,18 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.7.4 — 2026-11-29
+
+- **Imported images** keep their display pyramid when a project is copied to
+  another computer. Copies usually preserve the parquet bytes but not its
+  modification time; the image index was then rejected and every image plot
+  showed “No image index — re-import if this is an image.” A stored index is
+  now accepted when the file size, row count and channel names still match,
+  and the new timestamp is written back to its manifest. A genuinely
+  rewritten file is still rejected.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.7.3 — 2026-11-29
 
 - **Region (table)** converted columns stay visible in downstream Gating and

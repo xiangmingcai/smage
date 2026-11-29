@@ -4,6 +4,21 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.7.4] — 2026-11-29
+
+### Fixed
+
+- **Image index**: an imported image keeps its display pyramid after the
+  project is copied to another disk or computer. Copies usually preserve the
+  parquet bytes but not its modification time, and the index validation
+  required an exact match, so every image plot showed “No image index —
+  re-import if this is an image.” A stored index is now accepted when the
+  file size, row count and channel names still match, and the new timestamp
+  is written back into its manifest so later checks are exact. A genuinely
+  rewritten file (size, rows or channels changed) is still invalidated.
+  Rejected or unreadable indexes are recorded in the project log as
+  `image_index.rejected` / `image_index.unreadable` for diagnosis.
+
 ## [0.7.3] — 2026-11-29
 
 ### Fixed
