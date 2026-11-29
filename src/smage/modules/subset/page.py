@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QListWidget, QMessageBox, QPushButton,
-    QSplitter, QVBoxLayout, QWidget,
+    QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget,
+    QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 from smage.core.constants import MODULE_STATE_MODIFIED
@@ -125,7 +125,8 @@ def _subset_columns_panel(ctx, page) -> QWidget:
     hint = QLabel(
         "Only the columns kept here stay visible to downstream modules. "
         "The list is the union of the kept files' columns. "
-        "An empty selection keeps every column."
+        "Drag a row to change the order downstream modules use; that order "
+        "applies after Save. An empty selection keeps every column."
     )
     hint.setWordWrap(True)
     hint.setStyleSheet("color: #6b7785;")
@@ -134,14 +135,52 @@ def _subset_columns_panel(ctx, page) -> QWidget:
     btn.setCursor(Qt.CursorShape.PointingHandCursor)
     btn.setEnabled(not page._subset_locked)
     lay.addWidget(btn)
-    box = QListWidget()
+    box = _DraggableList(
+        lambda: _subset_columns_reordered(ctx, page)
+    )
     box.setStyleSheet(
         "QListWidget { background: #ffffff; border: 1px solid #d0d7e2; }"
     )
+    if page._subset_locked:
+        box.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
+    else:
+        box.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        box.setDefaultDropAction(Qt.DropAction.MoveAction)
+        box.setDragEnabled(True)
+        box.setAcceptDrops(True)
+        box.setDropIndicatorShown(True)
+        box.setToolTip(
+            "Drag rows to set the column order used by downstream modules."
+        )
     lay.addWidget(box, 1)
     page._subset_columns_box = box
     btn.clicked.connect(lambda _=False: _subset_select_columns(ctx, page))
     return panel
+
+
+class _DraggableList(QListWidget):
+    """A list whose rows can be dragged to set the downstream column order."""
+
+    def __init__(self, on_reorder, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._on_reorder = on_reorder
+
+    def dropEvent(self, event) -> None:
+        super().dropEvent(event)
+        if event.isAccepted() and self._on_reorder is not None:
+            self._on_reorder()
+
+
+def _subset_columns_reordered(ctx, page) -> None:
+    """Store the dragged column order in the draft (applied on Save)."""
+    box = getattr(page, "_subset_columns_box", None)
+    if box is None or getattr(page, "_subset_locked", False):
+        return
+    order = [box.item(i).text() for i in range(box.count())]
+    if order == list(page._subset_draft_columns or []):
+        return
+    page._subset_draft_columns = order
+    _subset_mark_dirty(ctx, page)
 
 
 def _subset_column_options(ctx, page) -> list:
@@ -158,6 +197,14 @@ def _subset_column_options(ctx, page) -> list:
         for name in _data_columns._columns_for(ctx, path, page._subset_task_id):
             if name not in columns:
                 columns.append(name)
+    # Show the columns the user already arranged first, in their order, so
+    # the picker matches the list below it.
+    current = [
+        c for c in (getattr(page, "_subset_draft_columns", None) or [])
+        if c in columns
+    ]
+    if current:
+        columns = current + [c for c in columns if c not in current]
     return columns
 
 
@@ -194,7 +241,15 @@ def _subset_select_columns(ctx, page) -> None:
     )
     if chosen is None:
         return
-    page._subset_draft_columns = list(chosen)
+    # Keep the order the user already arranged: previously kept columns stay
+    # in their order, newly picked columns are appended in the picker order.
+    chosen = list(chosen)
+    previous = [
+        c for c in (page._subset_draft_columns or []) if c in chosen
+    ]
+    page._subset_draft_columns = previous + [
+        c for c in chosen if c not in previous
+    ]
     _subset_refresh(ctx, page)
     _subset_mark_dirty(ctx, page)
 

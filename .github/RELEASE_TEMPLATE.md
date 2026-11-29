@@ -2,16 +2,17 @@
 
 ## Highlights
 
-- **Gating** shows the count and percent of a gate drawn on a generated
-  column: a converted **Region (table)** channel, a **Segmentation** mask,
-  a **Gate2Col** column, a **Cluster** label, a **Data Clean** flag, a
-  **Feature Up** column or a **Dimensionality Reduction** column. Such a
-  gate was drawn and filtered correctly, but the statistics worker could not
-  see a column stored in a companion parquet, so the count stayed blank for
-  the gate and for every gate below it.
-- Closing a window can no longer raise from a queued callback that pointed at
-  an already-destroyed widget (workflow-tree and settings-panel scroll
-  restore).
+- **Subset**: drag a row in the **Columns** list to set the order downstream
+  modules use. After **Save**, channel dropdowns, figure axes and export
+  column order all follow it.
+- **Gating** no longer closes on Windows while a gate is in its active subset
+  view: a cyclic garbage collection could start while the mask-filtered
+  scatter was being built or the gate tree saved, and finalising Qt objects
+  there aborted the process. Collections are now deferred out of those paths.
+- Marking a gate as **Per-file gate** keeps the view unchanged instead of
+  showing every gate until the next click.
+- Dense scatter plots draw faster and allocate far less (colours are
+  quantised to 256 levels instead of one brush per point).
 
 ## Downloads
 

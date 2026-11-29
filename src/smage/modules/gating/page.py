@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 from smage.core.constants import MODULE_STATE_MODIFIED
 from smage.core.formatting import _category_value_label
+from smage.core.gc_guard import _defer_gc
 from smage.core.gates import (
     _compute_gate_filter_mask,
     _gate_geometry,
@@ -2670,7 +2671,10 @@ def _gating_toggle_per_file(ctx, page, idx) -> None:
     else:
         page._gating_per_file[group] = {}
     _gating_reload_rois(ctx, page)
-    _gating_update_labels(ctx, page)
+    # The reloaded items start visible; applying the current preview's rules
+    # hides the gates that do not belong on these axes (or are outside the
+    # active subset), so the view stays exactly what it was.
+    _gating_update_roi_visibility(ctx, page)
     _gating_mark_dirty(ctx, page)
 
 
@@ -2705,7 +2709,9 @@ def _gating_unify_gate(ctx, page, idx) -> None:
                 g[key] = copy.deepcopy(value)
     page._gating_per_file.pop(group, None)
     _gating_reload_rois(ctx, page)
-    _gating_update_labels(ctx, page)
+    # The reloaded items start visible; re-apply the preview rules so gates
+    # on other axes stay hidden, exactly as before the action.
+    _gating_update_roi_visibility(ctx, page)
     _gating_mark_dirty(ctx, page)
     _gating_rebuild_tree(ctx, page)
 
@@ -3577,6 +3583,18 @@ def _gating_apply_gate_color(ctx, page) -> None:
 
 
 def _gating_switch_file(ctx, page, path, name=None) -> None:
+    """Show `path` in the gating plot (see `_gating_switch_file_impl`).
+
+    Switching rebuilds the ROIs, the stats and the plot; with an active gate
+    that includes a population mask over the new file.  The cyclic GC is kept
+    out of that burst so it cannot run while Qt is building the new items
+    (see smage.core.gc_guard).
+    """
+    with _defer_gc():
+        _gating_switch_file_impl(ctx, page, path, name=name)
+
+
+def _gating_switch_file_impl(ctx, page, path, name=None) -> None:
     """Show `path` in the gating plot, keeping the gate hierarchy.
 
     Called from the left data-file list and from the plot settings File
@@ -3684,33 +3702,38 @@ def _gating_mark_dirty(ctx, page) -> None:
 def _gating_save_now(ctx, page) -> None:
     params = page._gating_task_def.setdefault("params", {})
     params["preview"] = page._gating_preview
-    if page._gating_uses_store:
-        _gating_store_save(ctx, page._gating_task_def, {
-            "files": page._gating_files,
-            "gates": page._gating_gates,
-            "per_file": page._gating_per_file,
-        })
-    else:
-        params["gates"] = page._gating_gates
-    if ctx.project is not None:
-        ctx.project.save()
-    page._gating_snapshot = (
-        copy.deepcopy({
-            "files": page._gating_files,
-            "gates": page._gating_gates,
-            "per_file": page._gating_per_file,
-        })
-        if page._gating_uses_store
-        else copy.deepcopy(page._gating_task_def.get("params", {}))
-    )
-    runlog.info(
-        "gating.saved", module=str(page._gating_task_id),
-        gates=len(page._gating_gates), files=len(page._gating_files or []),
-    )
-    page._gating_dirty = False
-    _gating_update_save_btn(ctx, page)
-    ctx.statusBar().showMessage("Gating saved")
-    ctx._module_saved(page)
+    # Saving copies and re-encodes the whole gate store and project manifest.
+    # A cyclic collection started inside that used to abort the process on
+    # Windows (see smage.core.gc_guard), so keep it out of the save path,
+    # including the downstream refresh it triggers.
+    with _defer_gc():
+        if page._gating_uses_store:
+            _gating_store_save(ctx, page._gating_task_def, {
+                "files": page._gating_files,
+                "gates": page._gating_gates,
+                "per_file": page._gating_per_file,
+            })
+        else:
+            params["gates"] = page._gating_gates
+        if ctx.project is not None:
+            ctx.project.save()
+        page._gating_snapshot = (
+            copy.deepcopy({
+                "files": page._gating_files,
+                "gates": page._gating_gates,
+                "per_file": page._gating_per_file,
+            })
+            if page._gating_uses_store
+            else copy.deepcopy(page._gating_task_def.get("params", {}))
+        )
+        runlog.info(
+            "gating.saved", module=str(page._gating_task_id),
+            gates=len(page._gating_gates), files=len(page._gating_files or []),
+        )
+        page._gating_dirty = False
+        _gating_update_save_btn(ctx, page)
+        ctx.statusBar().showMessage("Gating saved")
+        ctx._module_saved(page)
 
 
 def _gating_update_save_btn(ctx, page) -> None:

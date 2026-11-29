@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.7.6`; modules and
+> **Status:** early development. The current release is `0.7.7`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,18 +17,20 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.7.6
+## What's new in 0.7.7
 
-- **Gating** shows the count and percent of a gate drawn on a generated
-  column — a converted **Region (table)** channel, a **Segmentation** mask,
-  a **Gate2Col** column, a **Cluster** label, a **Data Clean** flag, a
-  **Feature Up** column or a **Dimensionality Reduction** column. Previously
-  such a gate was drawn and filtered correctly, but its count stayed blank,
-  and every gate below it was blank too. All generated columns a gate needs
-  are now resolved through the same path the plot uses.
-- Closing a window can no longer raise from a queued callback that pointed at
-  an already-destroyed widget (workflow-tree and settings-panel scroll
-  restore).
+- **Subset**: drag a row in the **Columns** list to set the order downstream
+  modules use. After **Save**, every channel dropdown, figure axis and export
+  column order follows it; columns created below the Subset follow the
+  arranged ones.
+- **Gating** no longer closes on Windows while a gate is in its active subset
+  view. A cyclic garbage collection could start while the mask-filtered
+  scatter was being built (or the gate tree saved), and finalising Qt objects
+  there aborted the process. Collections are now deferred out of those paths.
+- Marking a gate as **Per-file gate** keeps the view unchanged instead of
+  showing every gate until the next click.
+- Dense scatter plots draw faster and allocate far less (colours are
+  quantised to 256 levels instead of one brush per point).
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -72,7 +74,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.7.6 was released. Use a **Python 3.11** environment
+were current when Smage 0.7.7 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

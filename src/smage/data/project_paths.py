@@ -223,15 +223,21 @@ def _load_json(path, root):
 
 def _save_json(path, payload, root, indent=None, default=None) -> None:
     """Write a project JSON store with project-relative paths."""
+    from smage.core.gc_guard import _defer_gc
+
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    encoded = _encode_paths(payload, root)
-    text = json.dumps(
-        encoded, indent=indent, ensure_ascii=False, default=default
-    )
-    temp = path.with_name(path.name + ".tmp")
-    temp.write_text(text, encoding="utf-8")
-    os.replace(temp, path)
+    # Encoding a large store allocates heavily; a cyclic collection inside it
+    # could finalise Qt objects and abort the process on Windows (a crash log
+    # shows "Garbage-collecting" inside _encode_paths), so defer it.
+    with _defer_gc():
+        encoded = _encode_paths(payload, root)
+        text = json.dumps(
+            encoded, indent=indent, ensure_ascii=False, default=default
+        )
+        temp = path.with_name(path.name + ".tmp")
+        temp.write_text(text, encoding="utf-8")
+        os.replace(temp, path)
 
 
 def _migrate_json_file(path, old_root, new_root) -> bool:

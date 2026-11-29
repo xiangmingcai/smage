@@ -70,6 +70,41 @@ def clear_filters() -> None:
         _close(window)
 
 
+@harness.case("mod.subset.column_order", "L4", "subset", tags=("fast",))
+def column_order_downstream() -> None:
+    """The order dragged in the Subset list is what downstream modules use."""
+    window, project, page = _open("subset_order")
+    try:
+        ctx = window._ctx
+        parquet = str(project.data_dir / "case.parquet")
+        page._subset_draft_files = [parquet]
+        page._subset_draft_columns = ["FL2-A", "x"]
+        _subset_page._subset_refresh(ctx, page)
+        box = page._subset_columns_box
+        harness.eq(
+            [box.item(i).text() for i in range(box.count())],
+            ["FL2-A", "x"],
+            "the list shows the saved order",
+        )
+        # Drag "x" above "FL2-A": take the second row and drop it first.
+        item = box.takeItem(1)
+        box.insertItem(0, item)
+        _subset_page._subset_columns_reordered(ctx, page)
+        harness.eq(page._subset_draft_columns, ["x", "FL2-A"])
+        harness.check(
+            page._subset_dirty, "the reorder marks the module unsaved"
+        )
+
+        _subset_page._subset_save_now(ctx, page)
+        harness.eq(
+            _data_columns._columns_for(ctx, parquet, "g-1"),
+            ["x", "FL2-A"],
+            "a downstream module lists the columns in the dragged order",
+        )
+    finally:
+        _close(window)
+
+
 @harness.case("mod.subset.summary", "L4", "subset", tags=("fast",))
 def summary_text() -> None:
     window, project, page = _open("subset_summary")
@@ -179,6 +214,11 @@ def region_table_column_survives_subset() -> None:
             "the Subset still hides the base columns it excluded",
         )
         harness.eq(
+            columns, ["x", "FL1-A", "R"],
+            "listed columns keep the Subset order; a column generated below "
+            "it follows them",
+        )
+        harness.eq(
             _subset_visible_columns(ctx, "g-1"), {"x", "FL1-A"},
             "the saved Subset list itself is unchanged",
         )
@@ -187,6 +227,7 @@ def region_table_column_survives_subset() -> None:
             "R" not in below,
             f"a Subset below the Region can still hide its column: {below}",
         )
+        harness.eq(below, ["x", "FL1-A"])
     finally:
         _close(window)
 

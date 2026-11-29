@@ -5,6 +5,7 @@ Qt-free: the worker thread communicates through queues; the UI polls
 """
 from __future__ import annotations
 
+from smage.core.gc_guard import _defer_gc
 from smage.core.sampling import (
     _row_priorities,
     _stable_sample_selection,
@@ -325,7 +326,12 @@ def _pool_poll(ctx) -> None:
         ctx._pool_waiters = rest + ctx._pool_waiters
     for callback in batch:
         try:
-            callback()
+            # A render runs here: pyqtgraph builds a whole scatter/image item
+            # from these pooled columns.  Keep the cyclic GC out of it — a
+            # collection inside ScatterPlotItem.updateSpots could finalise Qt
+            # objects and abort the process on Windows (see gc_guard).
+            with _defer_gc():
+                callback()
         except RuntimeError:
             # The plot widget went away while the data was loading.
             pass

@@ -749,6 +749,48 @@ def close_prompt() -> None:
         _close(window)
 
 
+@harness.case("mod.gating.per_file_keeps_view", "L4", "gating",
+              tags=("fast",))
+def per_file_toggle_keeps_view() -> None:
+    """Marking a gate as per-file must not reveal gates on other axes.
+
+    Reloading the ROIs for a per-file gate used to leave every recreated
+    item visible until the user selected another gate or file.
+    """
+    window, _project, page = _open("gating_per_file_view")
+    try:
+        ctx = window._ctx
+        rect = pg.RectROI((2, 2), (8, 8), **_gate_roi_pens("#000000"))
+        gating_page._gating_add_gate(ctx, page, "rect", rect)
+        # Move the view to other parameters: the rect gate does not belong
+        # on these axes, so its ROI must stay hidden.
+        page._gating_preview["x"] = "FL1-A"
+        page._gating_preview["y"] = "FL2-A"
+        gating_page._gating_update_roi_visibility(ctx, page)
+        harness.pump(100)
+        before = [
+            item.isVisible()
+            for items in page._gating_rois for item in items
+        ]
+        harness.check(before and not any(before),
+                      f"the gate is hidden on other axes: {before}")
+
+        gating_page._gating_toggle_per_file(ctx, page, 0)
+        harness.pump(100)
+        after = [
+            item.isVisible()
+            for items in page._gating_rois for item in items
+        ]
+        harness.eq(after, before, "the view is unchanged by the toggle")
+        harness.check(
+            gating_page._gate_group_id(page._gating_gates[0])
+            in page._gating_per_file,
+            "the gate is now per-file",
+        )
+    finally:
+        _close(window)
+
+
 @harness.case("mod.gating.shapes", "L4", "gating", tags=("fast",))
 def shapes() -> None:
     window, _project, page = _open("gating_shapes")

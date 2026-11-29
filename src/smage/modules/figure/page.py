@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QTableWidget
 
+from smage.core.gc_guard import _defer_gc
 from smage.widgets.controls import _CardProxy
 
 from PySide6.QtCore import Signal
@@ -1753,7 +1754,22 @@ def _figure_draw_colored_scatter(ctx, plot_widget, x, y, values, cmap, size: flo
     When `point_colors` is given, each point uses its own RGB colour
     (overlay scatter). When `solid_color` is given, every point uses that
     single color instead.
+
+    Building the item allocates one brush (and one pyqtgraph sprite) per
+    colour.  The cyclic GC must not start in the middle of that: a crash log
+    shows the process aborting in ``ScatterPlotItem.updateSpots`` while
+    ``Garbage-collecting`` (see :mod:`smage.core.gc_guard`).
     """
+    with _defer_gc():
+        _figure_draw_colored_scatter_item(
+            ctx, plot_widget, x, y, values, cmap, size=size,
+            px_mode=px_mode, solid_color=solid_color,
+            point_colors=point_colors,
+        )
+
+
+def _figure_draw_colored_scatter_item(ctx, plot_widget, x, y, values, cmap, size: float=4, px_mode: bool=True, solid_color=None, point_colors=None) -> None:
+    """Draw the scatter item itself (see `_figure_draw_colored_scatter`)."""
     import numpy as np
     import pyqtgraph as pg
 
@@ -1774,6 +1790,11 @@ def _figure_draw_colored_scatter(ctx, plot_widget, x, y, values, cmap, size: flo
         if not np.isfinite(hi) or hi <= lo:
             hi = lo + 1.0
         norm = np.clip((values - lo) / (hi - lo), 0.0, 1.0)
+        # Quantise to 256 levels.  The colours then come from a colormap that
+        # is only read at byte precision anyway, so the gradient looks the
+        # same — but the number of distinct QBrush objects (and pyqtgraph
+        # sprites) falls from one per point (up to 50k) to at most 256.
+        norm = np.round(norm * 255.0) / 255.0
         rgba = cmap.map(norm, mode="byte")
         # Reuse QBrush objects: pyqtgraph caches a sprite per brush
         # *object*, so sharing them cuts the item build from hundreds of

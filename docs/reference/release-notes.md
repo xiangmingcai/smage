@@ -3,6 +3,24 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.7.7 — 2026-11-30
+
+- **Subset** columns can be reordered by dragging a row in the **Columns**
+  list; the order applies after **Save** and every downstream module follows
+  it (channel dropdowns, figure axes, export order). Columns created below
+  the Subset keep their natural position after the arranged ones.
+- **Gating** no longer closes on Windows while a gate is in its active subset
+  view. A cyclic garbage collection could start while the mask-filtered
+  scatter was being built or the gate tree saved; finalising Qt objects there
+  hit a disconnected Windows COM endpoint and aborted the process. Cyclic
+  collections are now deferred out of those paths.
+- **Per-file gate** (and **Apply one file to all…**) keeps the view exactly
+  as it was instead of showing every gate until the next click.
+- Dense scatter plots build far fewer brush/sprite objects (colours quantised
+  to 256 levels), so drawing is faster and allocates much less.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.7.6 — 2026-11-29
 
 - **Gating** shows the count and percent of a gate drawn on a generated

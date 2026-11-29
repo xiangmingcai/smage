@@ -25,7 +25,7 @@ import numpy as np
 
 from smage.data import project_paths as _project_paths
 
-PROJECT_VERSION = "0.7.6"
+PROJECT_VERSION = "0.7.7"
 DATA_DIRNAME = "data"
 MANIFEST_FILENAME = "project.json"
 # Window/UI preferences (tree expansion, …), kept out of the manifest so they
@@ -155,21 +155,27 @@ class Project:
         is kept in the manifest, so the JSON stays small even for large
         workflows. The manifest is written compactly.
         """
-        manifest = {
-            "name": self.name,
-            "version": PROJECT_VERSION,
-            "path_format": _project_paths.PATH_FORMAT,
-            "identity_root": str(self.identity_root or self.path),
-            "created": self.created,
-            "samples": _project_paths._encode_paths(self.samples, self.path),
-            "workflow": _project_paths._encode_paths(
-                self.workflow, self.path
-            ),
-        }
-        serializable = self._externalize_masks(manifest)
-        (self.path / MANIFEST_FILENAME).write_text(
-            json.dumps(serializable, separators=(",", ":")), encoding="utf-8"
-        )
+        # Encoding a large workflow allocates heavily; keep the cyclic GC out
+        # of it (it could abort the process on Windows, see gc_guard).
+        from smage.core.gc_guard import _defer_gc
+
+        with _defer_gc():
+            manifest = {
+                "name": self.name,
+                "version": PROJECT_VERSION,
+                "path_format": _project_paths.PATH_FORMAT,
+                "identity_root": str(self.identity_root or self.path),
+                "created": self.created,
+                "samples": _project_paths._encode_paths(
+                    self.samples, self.path
+                ),
+                "workflow": _project_paths._encode_paths(
+                    self.workflow, self.path
+                ),
+            }
+            serializable = self._externalize_masks(manifest)
+            text = json.dumps(serializable, separators=(",", ":"))
+        (self.path / MANIFEST_FILENAME).write_text(text, encoding="utf-8")
 
     def move_to(self, new_path: Path, new_name: str | None = None) -> None:
         """Rename/move the project folder and update the project fields.

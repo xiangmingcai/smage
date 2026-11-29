@@ -133,10 +133,13 @@ def _subset_filters(ctx, task_id) -> list:
 
 
 def _subset_column_filters(ctx, task_id) -> list:
-    """``[(subset_task_id, visible_columns_or_None)]`` above `task_id`.
+    """``[(subset_task_id, ordered_columns_or_None)]`` above `task_id`.
 
     Unlike :func:`_subset_filters`, this keeps the Subset task id so a caller
-    can tell which columns that Subset's own picker could have offered.
+    can tell which columns that Subset's own picker could have offered, and
+    it keeps the order the user arranged in the Subset page: downstream
+    modules list the columns in that order.  ``None`` means the Subset hides
+    nothing.
     """
     if not task_id or ctx.project is None:
         return []
@@ -145,7 +148,10 @@ def _subset_column_filters(ctx, task_id) -> list:
         if task.get("id") == task_id or task.get("type") != "subset":
             continue
         params = task.get("params") or {}
-        columns = {str(c) for c in (params.get("columns") or []) if c}
+        columns = []
+        for name in params.get("columns") or []:
+            if name and str(name) not in columns:
+                columns.append(str(name))
         out.append((str(task.get("id")), columns or None))
     return out
 

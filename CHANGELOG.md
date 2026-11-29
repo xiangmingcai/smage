@@ -4,6 +4,33 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.7.7] — 2026-11-30
+
+### Added
+
+- **Subset** columns can be reordered by dragging a row in the **Columns**
+  list. The order applies after **Save** and is used by every downstream
+  module — channel dropdowns, figure axes and export column order all follow
+  it. Columns created *below* the Subset (which its picker could not offer)
+  keep their natural position after the arranged ones.
+
+### Fixed
+
+- **Gating** no longer closes on Windows while a gate is in its active subset
+  view. Building the mask-filtered scatter — or saving the gate tree — could
+  start a cyclic garbage collection in the middle of Qt object construction;
+  finalising PySide6 objects there reached a disconnected Windows COM
+  endpoint (`RPC_E_DISCONNECTED` / `0x80010108`) and the process aborted with
+  no message. Cyclic collections are now deferred out of the gating
+  render/file switch/save and out of the pooled plot rendering, so they run
+  when Qt is not building an item.
+- Marking a gate as **Per-file gate** (or using **Apply one file to all…**)
+  no longer makes every gate visible until the next view change; the view
+  keeps exactly the gates it showed before the action.
+- Dense scatter plots create far fewer brush and sprite objects: colours are
+  quantised to 256 levels, so a 50,000-point density plot no longer builds up
+  to 50,000 brushes. Drawing is quicker and the GC has much less to do.
+
 ## [0.7.6] — 2026-11-29
 
 ### Fixed

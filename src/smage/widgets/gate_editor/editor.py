@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QSplitter, QTreeWidget, QVBoxLayout, QWidget,
 )
 
+from smage.core.gc_guard import _defer_gc
 from smage.core.settings import _default_palette
 from smage.data.workers import _GatingStatsWorker
 from smage.runlog import runlog
@@ -449,6 +450,18 @@ def _gating_build_content(ctx, page, locked: bool) -> QWidget:
 
 
 def _gating_render(ctx, page) -> None:
+    """Render the gating plot (see `_gating_render_impl`).
+
+    A gate in its active subset view adds a population-mask computation and
+    filtered arrays to every render; keeping the cyclic GC out of that burst
+    is what stops the Windows crash seen when Save or a file switch happened
+    while an anchor gate was active (see smage.core.gc_guard).
+    """
+    with _defer_gc():
+        _gating_render_impl(ctx, page)
+
+
+def _gating_render_impl(ctx, page) -> None:
     """Render the gating plot for the current view mode (scatter/image/histogram)."""
     rec = ctx._figure_record(page._gating_preview.get("file"))
     preview = page._gating_preview
