@@ -683,8 +683,9 @@ def tree_state() -> None:
             "a rebuild keeps the row collapsed",
         )
         harness.check(
-            top.childCount() == 0,
-            "a collapsed Region does not build its hidden rows",
+            top.childCount() == 1
+            and rt._region_item_key(top.child(0)) is None,
+            "a collapsed Region keeps only the expander placeholder",
         )
         top.setExpanded(True)
         harness.pump(100)
@@ -854,6 +855,51 @@ def region_in_out_booleans() -> None:
         harness.check(
             page._region_selected_sub_id is None,
             "the deleted Sub-region is no longer selected",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.collapsed_expander", "L4", "region_table",
+    tags=("fast",),
+)
+def collapsed_region_keeps_expander() -> None:
+    """A collapsed, lazily built Region still shows its expand arrow."""
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_expander")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        harness.pump(200)
+        region = (page._region_store.get("regions") or [])[0]
+        rt._region_tree_state(page)[
+            rt._region_tree_state_key("region", region["id"])
+        ] = False
+        rt._region_rebuild_region_tree(ctx, page)
+        harness.pump(100)
+        item = page._region_tree.topLevelItem(0)
+        harness.check(not item.isExpanded(), "the Region starts collapsed")
+        harness.eq(
+            item.childCount(), 1,
+            "the placeholder child keeps the expander visible",
+        )
+        harness.check(
+            rt._region_item_key(item.child(0)) is None,
+            "the placeholder is not a Sample row",
+        )
+        item.setExpanded(True)
+        harness.pump(100)
+        harness.eq(
+            item.childCount(), len(region.get("samples") or {}),
+            "expanding replaces the placeholder with the Sample rows",
+        )
+        sample_key = rt._region_item_key(item.child(0))
+        harness.check(
+            sample_key is not None and sample_key[0] == "sample",
+            f"the first real child is a Sample: {sample_key}",
         )
     finally:
         harness.close_window(window)

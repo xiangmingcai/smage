@@ -3,6 +3,16 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.7.2 — 2026-11-29
+
+- **Region (table)** keeps the expand arrow on a collapsed Region. When every
+  Region is collapsed — or a saved module is reopened with all rows collapsed
+  — the arrow used to disappear because a lazily built row had no children
+  yet, so the tree could no longer be opened. A hidden placeholder child now
+  keeps the expander until the Sample and Sub-region rows are built.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.7.1 — 2026-11-28
 
 - **Region (table)** is a new module for regions in table data. It detects

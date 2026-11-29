@@ -2,23 +2,12 @@
 
 ## Highlights
 
-- **Region (table)** is a new module for regions in table data. It detects
-  areas of a two-column X/Y plane — a W × H grid over each file's own
-  percentile range, with a ring of bins for events outside it — and keeps
-  them as an editable Region tree. **Region in** / **Region out** polygons
-  edit the areas, internal gates limit detection, detection runs in the
-  background without freezing the window, and **Convert** publishes each
-  Region as a 0/1 column for plotting, aggregation and export.
-- **Region Size** measures Regions from **Region (table)** modules too. Its
-  report is a long **Region | Sample | X | Y | Area size** table that names
-  each Region's axes and keeps **NA** rows for files without a conversion.
-  The new **Area setting** chooses **Coordinate area** (default) or
-  **Events** for table Regions; image Regions keep their pixel area.
-- **Region in / Region out** now combine a drawn polygon with the existing
-  area (union or subtraction) before re-tracing the boundary, so overlapping
-  polygons no longer leave holes and an out that removes everything deletes
-  the Sub-region. Region trees remember their expanded rows and Show ticks,
-  and clicking a Sub-region keeps the current zoom.
+- **Region (table)** keeps the expand arrow on a collapsed Region. When every
+  Region is collapsed — or a saved module is reopened with all rows collapsed
+  — the arrow used to disappear because a lazily built Region row had no
+  children yet, so the tree could no longer be opened. A hidden placeholder
+  child now keeps the expander until the Sample and Sub-region rows are built
+  on expand.
 
 ## Downloads
 

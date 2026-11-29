@@ -2421,11 +2421,28 @@ def _region_ensure_region_children(ctx, page, item, region) -> None:
         return
     tree = page._region_tree
     tree.blockSignals(True)
+    # A collapsed Region keeps one placeholder child so the expand arrow is
+    # drawn; it is replaced by the real Sample rows here.
+    while item.childCount():
+        item.takeChild(0)
     _region_fill_region_item(
         ctx, page, item, region, _region_tree_state(page)
     )
     item.setData(0, _REGION_PENDING_ROLE, False)
     tree.blockSignals(False)
+
+
+def _region_add_pending_child(item) -> None:
+    """Give a lazily built Region row a child, so its expand arrow shows.
+
+    QTreeWidget only draws the expander for items that have at least one
+    child. A collapsed Region is built on expand, so without this placeholder
+    the arrow disappeared and the Region could no longer be opened.
+    """
+    placeholder = QTreeWidgetItem(["", "", "", "", ""])
+    placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
+    placeholder.setData(0, Qt.ItemDataRole.UserRole, None)
+    item.addChild(placeholder)
 
 
 def _region_rebuild_region_tree(ctx, page) -> None:
@@ -2464,6 +2481,7 @@ def _region_rebuild_region_tree(ctx, page) -> None:
             # Building thousands of hidden rows on every tree refresh stalled
             # the window; collapsed Regions get their children on expand.
             item.setData(0, _REGION_PENDING_ROLE, True)
+            _region_add_pending_child(item)
     tree.blockSignals(False)
     _region_select_tree_item(ctx, page)
 

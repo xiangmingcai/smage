@@ -4,6 +4,17 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.7.2] — 2026-11-29
+
+### Fixed
+
+- **Region (table)**: a collapsed Region row keeps its expand arrow. The tree
+  builds a Region's Sample and Sub-region rows lazily, so a collapsed row had
+  no children and `QTreeWidget` stopped drawing the expander — after
+  collapsing every Region, or reopening a saved module with all rows
+  collapsed, the tree could no longer be opened. A hidden placeholder child
+  now keeps the arrow until the real rows are built on expand.
+
 ## [0.7.1] — 2026-11-28
 
 ### Added
