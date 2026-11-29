@@ -4,6 +4,23 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.7.5] — 2026-11-29
+
+### Fixed
+
+- **Subset** no longer hides columns created *below* it. A Subset's saved
+  column list can only contain columns its picker offered, so a Region
+  (table) channel, Segmentation mask or other generated column — which did
+  not exist at the Subset's position — is now exempt from that list. This
+  made a converted Region disappear from downstream Figure and Gating
+  modules while Region Size still listed it. A Subset placed below the
+  generating module can still hide its column deliberately.
+- **Region (table) Convert** stays responsive with many files. The name
+  conflict check, polygon extraction and geometry signatures run in the
+  conversion worker; each finished file updates only that Region's row
+  instead of rebuilding the whole tree, and companion-parquet column lists
+  and data row counts are cached by file stamp.
+
 ## [0.7.4] — 2026-11-29
 
 ### Fixed

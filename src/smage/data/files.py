@@ -132,6 +132,24 @@ def _subset_filters(ctx, task_id) -> list:
     return out
 
 
+def _subset_column_filters(ctx, task_id) -> list:
+    """``[(subset_task_id, visible_columns_or_None)]`` above `task_id`.
+
+    Unlike :func:`_subset_filters`, this keeps the Subset task id so a caller
+    can tell which columns that Subset's own picker could have offered.
+    """
+    if not task_id or ctx.project is None:
+        return []
+    out = []
+    for task in _task_chain(ctx, task_id):
+        if task.get("id") == task_id or task.get("type") != "subset":
+            continue
+        params = task.get("params") or {}
+        columns = {str(c) for c in (params.get("columns") or []) if c}
+        out.append((str(task.get("id")), columns or None))
+    return out
+
+
 def _subset_visible_files(ctx, task_id):
     """Set of visible parquet paths, or None when nothing is hidden."""
     allowed = None

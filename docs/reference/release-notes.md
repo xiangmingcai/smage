@@ -3,6 +3,20 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.7.5 — 2026-11-29
+
+- **Subset** no longer hides columns that are created below it: a Region
+  (table) channel, Segmentation mask or other generated column is exempt from
+  a Subset column list saved before the column existed, so it stays visible
+  in downstream Figure and Gating modules. A Subset below the generating
+  module can still hide its column deliberately.
+- **Region (table) Convert** stays responsive with many files: the name
+  check, polygon extraction and geometry signatures run in the background,
+  per-file progress only updates that Region's row, and parquet metadata is
+  cached.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.7.4 — 2026-11-29
 
 - **Imported images** keep their display pyramid when a project is copied to

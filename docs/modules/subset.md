@@ -17,6 +17,12 @@ not remove rows.
 A filtered view of the pipeline. Modules below only offer the kept files and
 columns; generated outputs above remain untouched.
 
+Columns created **below** this module — for example a Region (table) channel,
+a Segmentation mask or a Gate2Col column — are not hidden by the saved
+column list, because the Subset's picker could not offer them. To hide such a
+column, add a second Subset below the module that creates it and deselect it
+there.
+
 ## Notes
 
 - Use Subset to keep a branch of the workflow focused (for example only the

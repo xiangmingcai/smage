@@ -2537,6 +2537,86 @@ def _region_output_path(ctx, page, path):
     return rel, ctx.project.path / rel
 
 
+def _region_cached_columns(page, ctx, rel) -> set:
+    """Column names of one companion parquet, cached by its file stamp.
+
+    The Region status is recomputed for every tree rebuild; opening the same
+    parquet once per sample made Convert (and opening the module) slow on a
+    module with hundreds of files.
+    """
+    cache = getattr(page, "_region_schema_cache", None)
+    if cache is None:
+        cache = {}
+        page._region_schema_cache = cache
+    path = ctx.project.path / str(rel)
+    try:
+        st = path.stat()
+        key = (str(rel), int(st.st_size), int(st.st_mtime_ns))
+    except OSError:
+        return set()
+    if key in cache:
+        return cache[key]
+    try:
+        import pyarrow.parquet as pq
+
+        columns = set(pq.ParquetFile(path).schema.names)
+    except Exception:  # noqa: BLE001
+        columns = set()
+    if len(cache) > 256:
+        cache.clear()
+    cache[key] = columns
+    return columns
+
+
+def _region_cached_row_count(page, ctx, path):
+    """Rows of a data file, cached by its stamp (None when unreadable)."""
+    cache = getattr(page, "_region_rows_cache", None)
+    if cache is None:
+        cache = {}
+        page._region_rows_cache = cache
+    try:
+        st = Path(str(path)).stat()
+        key = (str(path), int(st.st_size), int(st.st_mtime_ns))
+    except OSError:
+        return None
+    if key in cache:
+        return cache[key]
+    try:
+        import pyarrow.parquet as pq
+
+        count = int(pq.ParquetFile(path).metadata.num_rows)
+    except Exception:  # noqa: BLE001
+        count = None
+    if len(cache) > 256:
+        cache.clear()
+    cache[key] = count
+    return count
+
+
+def _region_seed_schema_cache(page, ctx, records) -> None:
+    """Cache freshly written companion columns without re-opening them.
+
+    The conversion record already lists the columns it wrote; reading each
+    parquet's schema again at finish made a many-file Convert pause.
+    """
+    cache = getattr(page, "_region_schema_cache", None)
+    if cache is None:
+        cache = {}
+        page._region_schema_cache = cache
+    for record in (records or {}).values():
+        if not isinstance(record, dict) or not record.get("rel"):
+            continue
+        columns = record.get("columns")
+        if not isinstance(columns, list):
+            continue
+        try:
+            st = (ctx.project.path / str(record["rel"])).stat()
+        except OSError:
+            continue
+        key = (str(record["rel"]), int(st.st_size), int(st.st_mtime_ns))
+        cache[key] = {str(name) for name in columns}
+
+
 def _region_channel_status(ctx, page, region) -> dict:
     """Derive the Convert / Status / checkbox state of one Region."""
     region_id = str(region.get("id"))
@@ -2551,7 +2631,6 @@ def _region_channel_status(ctx, page, region) -> dict:
     valid = 0
     stale = 0
     details = []
-    present_cache = {}
     for path in samples:
         rec = records.get(path)
         name = _region_file_name(ctx, path, page._region_task_id)
@@ -2566,27 +2645,11 @@ def _region_channel_status(ctx, page, region) -> dict:
         ):
             details.append(f"{name}: output is missing")
             continue
-        present = present_cache.get(str(rec.get("rel")))
-        if present is None:
-            present = set()
-            try:
-                import pyarrow.parquet as pq
-
-                present = set(
-                    pq.ParquetFile(
-                        ctx.project.path / str(rec.get("rel"))
-                    ).schema.names
-                )
-            except Exception:  # noqa: BLE001
-                pass
-            present_cache[str(rec.get("rel"))] = present
+        present = _region_cached_columns(page, ctx, rec.get("rel"))
         if column not in present:
             details.append(f"{name}: output is missing")
             continue
-        try:
-            rows_now = ctx._data_row_count(path)
-        except Exception:  # noqa: BLE001
-            rows_now = None
+        rows_now = _region_cached_row_count(page, ctx, path)
         if rec.get("rows") is not None and rows_now is not None and (
             int(rec.get("rows")) != int(rows_now)
         ):
@@ -2768,33 +2831,18 @@ def _region_walk_tasks(tasks):
         yield from _region_walk_tasks(task.get("children") or [])
 
 
-def _region_channel_names_in_use(ctx) -> set:
-    """Every channel name visible in any module's data files.
+def _region_channel_names_in_use(ctx, page=None) -> set:
+    """Channel names that would collide for this Region module.
 
-    Also includes the names of converted Region channels, so two Regions in
-    different modules cannot publish the same downstream channel name.
+    A converted Region publishes a column per file, so only the files this
+    module converts matter; scanning every task × every project file made
+    Rename and "new Region" freeze on a project with hundreds of files.
+    Published Region names from every module are still included.
     """
     names = set()
     if ctx.project is None:
         return names
     tasks = list(_region_walk_tasks(ctx.project.workflow.get("tasks") or []))
-    for task in tasks:
-        task_id = task.get("id")
-        try:
-            records = ctx._available_files(task_id)
-        except Exception:  # noqa: BLE001
-            records = []
-        for rec in records:
-            path = rec.get("parquet")
-            if not path:
-                continue
-            try:
-                names.update(
-                    str(column)
-                    for column in ctx._columns_for(path, task_id)
-                )
-            except Exception:  # noqa: BLE001
-                continue
     for task in tasks:
         if task.get("type") not in ("region", "region_table"):
             continue
@@ -2814,6 +2862,16 @@ def _region_channel_names_in_use(ctx) -> set:
             region = by_id.get(str(region_id))
             if region is not None:
                 names.add(str(region.get("name") or region_id))
+    if page is not None:
+        task_id = page._region_task_id
+        for path in getattr(page, "_region_files", None) or []:
+            try:
+                names.update(
+                    str(column)
+                    for column in ctx._columns_for(path, task_id)
+                )
+            except Exception:  # noqa: BLE001
+                continue
     return names
 
 
@@ -2821,13 +2879,13 @@ def _region_channel_name_conflict(ctx, page, name) -> bool:
     name = str(name or "").strip()
     if not name:
         return False
-    return name in _region_channel_names_in_use(ctx)
+    return name in _region_channel_names_in_use(ctx, page)
 
 
 def _region_free_region_name(ctx, page, base, exclude_id=None) -> str:
     """A Region name that collides with no Region or channel name."""
     base = str(base or "Region").strip() or "Region"
-    used = _region_channel_names_in_use(ctx)
+    used = _region_channel_names_in_use(ctx, page)
     region_names = {
         str(region.get("name") or "")
         for region in page._region_store.get("regions") or []
@@ -2862,41 +2920,19 @@ def _region_convert_channel(ctx, page, region_id) -> None:
             "This Region has no Samples to convert.",
         )
         return
-    entry = _data_regions._region_channel_entry(
-        page._region_params, region_id
-    )
-    already_visible = bool(entry and entry.get("downstream_visible"))
-    if not already_visible and _region_channel_name_conflict(
-        ctx, page, name
-    ):
-        QMessageBox.warning(
-            ctx.host, "Convert Region",
-            f"'{name}' is already a channel name in one of the data files. "
-            "Rename the Region first.",
-        )
-        _region_log(
-            ctx, page,
-            f"✗ Region '{name}' was not converted: its name is already a "
-            "channel in a data file.",
-        )
-        return
+    # A name conflict with a data column is checked in the background before
+    # the first file is written, so pressing Convert never scans the project
+    # on the UI thread.
     # Persist the tree first so the geometry signatures match what is drawn.
     _region_save_now(ctx, page)
-    jobs = []
     x_name = page._region_axes.get("x")
     y_name = page._region_axes.get("y")
-    for path in samples:
-        parts = _data_regions._region_parts(region, path)
-        jobs.append({
-            "path": path,
-            "parts": copy.deepcopy(list(parts or [])),
-            "x": x_name,
-            "y": y_name,
-            "column": name,
-            "region_signature": (
-                _data_regions._region_geometry_signature(region, path)
-            ),
-        })
+    jobs = [{
+        "path": path,
+        "x": x_name,
+        "y": y_name,
+        "column": name,
+    } for path in samples]
     page._region_channel_token += 1
     token = page._region_channel_token
     page._region_channel_state = {
@@ -2913,14 +2949,47 @@ def _region_convert_channel(ctx, page, region_id) -> None:
         f"===== Convert Region '{name}' as channel — {len(jobs)} file(s) =====",
     )
     page._region_channel_worker.request(
-        token, ctx, page._region_task_id, str(region_id), jobs
+        token, ctx, page._region_task_id, str(region_id),
+        copy.deepcopy(region), name, jobs,
     )
     page._region_channel_timer.start()
     # Do not rebuild the tree from inside the Convert button's click signal:
-    # the rebuild deletes that button.  Refresh on the next event-loop turn.
+    # the rebuild deletes that button.  Only the status cell changes here.
     QTimer.singleShot(
-        0, lambda: _region_rebuild_region_tree(ctx, page)
+        0, lambda: _region_update_convert_status(ctx, page)
     )
+
+
+def _region_update_convert_status(ctx, page) -> None:
+    """Update the converting Region's row without rebuilding the tree.
+
+    Rebuilding the tree for every finished file re-read the companion
+    parquet and the data row count for every sample, which made Convert
+    freeze on a module with many files.
+    """
+    state = getattr(page, "_region_channel_state", None)
+    if not state:
+        return
+    region_id = str(state.get("region_id"))
+    tree = page._region_tree
+    for index in range(tree.topLevelItemCount()):
+        item = tree.topLevelItem(index)
+        key = _region_item_key(item)
+        if not key or str(key[1]) != region_id:
+            continue
+        item.setText(
+            3,
+            f"Converting {int(state.get('done') or 0)}/"
+            f"{int(state.get('total') or 0)}",
+        )
+        item.setForeground(3, QBrush(QColor("#2b6cb0")))
+        button = page._region_channel_buttons.get(region_id)
+        if button is not None:
+            button.setEnabled(False)
+        check = page._region_channel_checks.get(region_id)
+        if check is not None:
+            check.setEnabled(False)
+        return
 
 
 def _region_poll_channel(ctx, page) -> None:
@@ -2953,7 +3022,15 @@ def _region_poll_channel(ctx, page) -> None:
                     f"{name}: {inside:,} events inside — "
                     f"{float(seconds):.2f} s",
                 )
-            _region_rebuild_region_tree(ctx, page)
+            _region_update_convert_status(ctx, page)
+        elif kind == "conflict":
+            _, _token, name, path = message[:4]
+            state["conflict"] = (str(name), str(path))
+            _region_log(
+                ctx, page,
+                f"✗ Region '{name}' was not converted: it is already a "
+                f"column in {_region_file_name(ctx, path, page._region_task_id)}.",
+            )
         elif kind == "done":
             finished = True
     if finished:
@@ -2965,6 +3042,19 @@ def _region_finish_channel(ctx, page) -> None:
     state = page._region_channel_state
     page._region_channel_state = None
     if not state:
+        return
+    conflict = state.get("conflict")
+    if conflict:
+        # The background preflight refused the conversion before writing any
+        # file; report it and restore the row.
+        name, path = conflict
+        QMessageBox.warning(
+            ctx.host, "Convert Region",
+            f"'{name}' is already a column in "
+            f"{_region_file_name(ctx, path, page._region_task_id)}. "
+            "Rename the Region first.",
+        )
+        _region_rebuild_region_tree(ctx, page)
         return
     region_id = str(state.get("region_id"))
     entry = _data_regions._region_channel_entry(
@@ -2983,6 +3073,7 @@ def _region_finish_channel(ctx, page) -> None:
             path: record for path, record in files.items()
             if path in samples
         }
+        _region_seed_schema_cache(page, ctx, entry["files"])
         outputs = page._region_params.setdefault("outputs", {})
         for path, record in entry["files"].items():
             if not isinstance(record, dict):
@@ -3063,14 +3154,7 @@ def _region_refresh_outputs(ctx, page) -> None:
             if not (entry.get("files") or {}).get(path):
                 continue
             names.append(str(region.get("name") or region_id))
-        try:
-            import pyarrow.parquet as pq
-
-            present = set(
-                pq.ParquetFile(ctx.project.path / rec["rel"]).schema.names
-            )
-        except Exception:  # noqa: BLE001
-            present = set(rec.get("columns") or [])
+        present = _region_cached_columns(page, ctx, rec["rel"])
         rec["columns"] = sorted(
             name for name in set(names) if name in present
         )
@@ -4657,8 +4741,10 @@ class _RegionChannelWorker:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def request(self, token, ctx, task_id, region_id, jobs) -> None:
-        self._jobs.put((token, ctx, task_id, region_id, list(jobs)))
+    def request(self, token, ctx, task_id, region_id, region, name, jobs) -> None:
+        self._jobs.put((
+            token, ctx, task_id, region_id, region, str(name), list(jobs)
+        ))
 
     def poll(self):
         out = []
@@ -4673,21 +4759,44 @@ class _RegionChannelWorker:
         self._stop.set()
 
     def _run(self) -> None:
+        from smage.data import columns as _columns
+
         while not self._stop.is_set():
             try:
-                token, ctx, task_id, region_id, jobs = self._jobs.get(
-                    timeout=0.2
-                )
+                (token, ctx, task_id, region_id, region, name,
+                 jobs) = self._jobs.get(timeout=0.2)
             except queue.Empty:
                 continue
             try:
+                # Check the channel name against every file's columns here,
+                # not on the UI thread: with hundreds of files the scan took
+                # long enough to freeze the window when Convert was pressed.
+                conflict = ""
+                for job in jobs:
+                    if self._stop.is_set():
+                        return
+                    path = str(job.get("path"))
+                    try:
+                        if name in _columns._columns_for(
+                            ctx, path, task_id
+                        ):
+                            conflict = path
+                            break
+                    except Exception:  # noqa: BLE001
+                        continue
+                if conflict:
+                    self._results.put(("conflict", token, name, conflict))
+                    self._results.put(("done", token))
+                    continue
                 for job in jobs:
                     if self._stop.is_set():
                         return
                     started = time.perf_counter()
                     path = str(job.get("path"))
                     try:
-                        record = self._convert_file(ctx, task_id, job)
+                        record = self._convert_file(
+                            ctx, task_id, job, region
+                        )
                         self._results.put((
                             "file", token, path, record, None,
                             time.perf_counter() - started,
@@ -4702,12 +4811,13 @@ class _RegionChannelWorker:
                 self._results.put(("done", token))
 
     @staticmethod
-    def _convert_file(ctx, task_id, job):
+    def _convert_file(ctx, task_id, job, region):
         import pandas as pd
 
         from smage.core.region_detection import region_parts_mask
         from smage.data import columns as _columns
         from smage.data import files as _data_files
+        from smage.data import regions as _regions
 
         path = str(job.get("path"))
         x_name = job.get("x")
@@ -4722,7 +4832,8 @@ class _RegionChannelWorker:
             )
         x = np.asarray(values[x_name], dtype="float64")
         y = np.asarray(values[y_name], dtype="float64")
-        inside = region_parts_mask(job.get("parts") or [], x, y)
+        parts = _regions._region_parts(region, path)
+        inside = region_parts_mask(list(parts or []), x, y)
         column_values = inside.astype("int8")
         stem = Path(path).stem
         rel = _data_files._module_rel(
@@ -4745,7 +4856,9 @@ class _RegionChannelWorker:
             "rel": rel,
             "column": column,
             "columns": [str(name) for name in frame.columns],
-            "region_signature": job.get("region_signature"),
+            "region_signature": (
+                _regions._region_geometry_signature(region, path)
+            ),
             "rows": int(len(column_values)),
             "inside": int(np.count_nonzero(inside)),
         }

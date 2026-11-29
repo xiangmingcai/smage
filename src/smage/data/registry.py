@@ -184,6 +184,7 @@ _TARGETS = {
     "_subsample_tasks": ("smage.data.sampling", "_subsample_tasks"),
     "_subsample_visible_count": ("smage.data.sampling", "_subsample_visible_count"),
     "_subset_filters": ("smage.data.files", "_subset_filters"),
+    "_subset_column_filters": ("smage.data.files", "_subset_column_filters"),
     "_subset_visible_files": ("smage.data.files", "_subset_visible_files"),
     "_task_chain": ("smage.data.files", "_task_chain"),
     "_unmix_applied_columns": ("smage.data.outputs", "_unmix_applied_columns"),

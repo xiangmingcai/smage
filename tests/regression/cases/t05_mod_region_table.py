@@ -1043,5 +1043,46 @@ def feature_output_paths() -> None:
         harness.close_window(window)
 
 
+@harness.case(
+    "mod.region_table.convert_name_conflict", "L4", "region_table",
+    tags=("fast",),
+)
+def convert_checks_name_in_background() -> None:
+    """Convert refuses a name already used by a data column.
+
+    The check runs in the conversion worker; the click returns at once and
+    the warning arrives when the preflight finishes.
+    """
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_conflict")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        region = (page._region_store.get("regions") or [])[0]
+        region["name"] = "x"
+        rt._region_rebuild_region_tree(ctx, page)
+        with harness.patch_dialogs(rt):
+            rt._region_convert_channel(ctx, page, region["id"])
+            harness.wait_for(
+                lambda: page._region_channel_state is None, timeout=60,
+                message="the background name check",
+            )
+        entry = ((page._region_params.get("channels") or {}).get(
+            str(region["id"])
+        ) or {})
+        harness.check(
+            not (entry.get("files") or {}),
+            "the conflicting Region converted no file",
+        )
+        harness.eq(
+            page._region_params.get("outputs"), {},
+            "no companion output was written",
+        )
+    finally:
+        harness.close_window(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

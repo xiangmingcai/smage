@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.7.4`; modules and
+> **Status:** early development. The current release is `0.7.5`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,15 +17,18 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.7.4
+## What's new in 0.7.5
 
-- **Imported images** keep their display pyramid when a project is copied to
-  another computer. Copies usually preserve the parquet bytes but not its
-  modification time; the image index was then rejected and every image plot
-  showed “No image index — re-import if this is an image.” A stored index is
-  now accepted when the file size, row count and channel names still match,
-  and the new timestamp is written back to its manifest. A genuinely
-  rewritten file is still rejected.
+- **Subset** no longer hides columns that are created below it. A Region
+  (table) channel, Segmentation mask or other generated column did not exist
+  where the Subset's column list was saved, so it can no longer be filtered
+  out by that list — the converted Region stays visible in downstream Figure
+  and Gating modules. A Subset placed below the Region can still hide its
+  column on purpose.
+- **Region (table) Convert** no longer freezes the window on a module with
+  many files. The channel-name check, polygon extraction and geometry
+  signatures run in the conversion worker, per-file progress only updates
+  that Region's row, and companion-parquet/row-count metadata is cached.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -69,7 +72,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.7.4 was released. Use a **Python 3.11** environment
+were current when Smage 0.7.5 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

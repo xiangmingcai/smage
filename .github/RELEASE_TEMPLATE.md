@@ -2,14 +2,16 @@
 
 ## Highlights
 
-- **Imported images** keep their display pyramid when a project is copied to
-  another computer. Copies usually preserve the parquet bytes but not its
-  modification time; the image index was then rejected and every image plot
-  showed “No image index — re-import if this is an image.” A stored index is
-  now accepted when the file size, row count and channel names still match,
-  and the new timestamp is written back to its manifest. A genuinely
-  rewritten file is still rejected, and rejected indexes are recorded in the
-  project log for diagnosis.
+- **Subset** no longer hides columns created below it. A Region (table)
+  channel, Segmentation mask or other generated column did not exist where
+  the Subset's column list was saved, so that list can no longer filter it
+  out — converted Regions stay visible in downstream Figure and Gating
+  modules. A Subset placed below the generating module can still hide its
+  column on purpose.
+- **Region (table) Convert** no longer freezes the window on a module with
+  many files. The channel-name check, polygon extraction and geometry
+  signatures run in the conversion worker, per-file progress only updates
+  that Region's row, and companion-parquet/row-count metadata is cached.
 
 ## Downloads
 

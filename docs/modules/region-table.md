@@ -129,6 +129,11 @@ Conversion tests every row against the polygons in the original data
 coordinates, so it is exact for the stored boundary. Events beyond the
 one-bin edge ring are outside the polygon and convert to 0.
 
+Conversion runs in the background, including the check that the Region's
+name is not already a column in one of its files, so **Convert** stays
+responsive with many files. Each finished file is reported in the module
+log, and the Region row shows its progress.
+
 [Region Size](region-size.md) reads these converted columns: it lists the
 Region, names its X/Y columns, and measures either the event count or the
 exact coordinate area of the stored polygons.
