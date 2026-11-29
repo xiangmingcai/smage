@@ -4,6 +4,22 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.7.3] — 2026-11-29
+
+### Fixed
+
+- **Region (table)**: converted columns stay visible in downstream Gating,
+  Figure and other modules when the Region was drawn on a **Feature Down**
+  output file. A feature output's path was built from its saved relative name
+  while the Region module's own records are decoded from `project://` values
+  with `Path.resolve` (which canonicalises case on Windows). When the saved
+  spelling differed — for example a project created or synced on a
+  case-sensitive file system — the two strings no longer matched: the column
+  disappeared downstream although Region Size still listed the Region.
+  Feature output paths are now canonicalised, and the Region / Region
+  (table) adapters compare path keys so case (or short-name) differences
+  cannot hide a column.
+
 ## [0.7.2] — 2026-11-29
 
 ### Fixed

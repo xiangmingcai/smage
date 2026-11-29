@@ -268,6 +268,25 @@ def _migrate_module_stores(root, old_root) -> bool:
     return changed
 
 
+def _path_key(path) -> str:
+    """A case- and junction-insensitive key for comparing project paths.
+
+    A path taken from a saved ``project://`` value is canonicalised by
+    ``Path.resolve``, while a path built from a module's own relative name
+    keeps the spelling it was saved with.  Windows is case-insensitive, so
+    the same file can then have two different strings — and any dictionary
+    keyed by one of them misses the other.  Compare with this key when a
+    path may arrive in either form.  It also repairs projects that were
+    created on a case-sensitive file system.
+    """
+    raw = str(path)
+    try:
+        resolved = os.path.realpath(raw)
+    except (OSError, ValueError):
+        resolved = os.path.abspath(raw)
+    return os.path.normcase(resolved)
+
+
 def _stable_path_key(ctx, path) -> str:
     """A path string that stays unchanged when the project folder moves.
 

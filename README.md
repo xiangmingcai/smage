@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.7.2`; modules and
+> **Status:** early development. The current release is `0.7.3`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,13 +17,17 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.7.2
+## What's new in 0.7.3
 
-- **Region (table)** keeps the expand arrow on a collapsed Region. When every
-  Region is collapsed — or a saved module is reopened with all rows collapsed —
-  the arrow used to disappear because a lazily built row had no children yet,
-  so the tree could no longer be opened. A hidden placeholder child now keeps
-  the expander until the Sample and Sub-region rows are built.
+- **Region (table)** converted columns stay visible in downstream Gating and
+  Figure modules when the Region was drawn on a **Feature Down** output.
+  Feature output paths were built from their saved relative name while the
+  module's own records are decoded (and case-canonicalised) from
+  `project://` values; when the saved spelling differed — for example in a
+  project created or synced on a case-sensitive file system — the lookup
+  missed and the column disappeared, although Region Size still listed it.
+  Feature output paths are now canonicalised, and the Region adapters
+  compare path keys so case differences cannot hide a column.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -67,7 +71,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.7.2 was released. Use a **Python 3.11** environment
+were current when Smage 0.7.3 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

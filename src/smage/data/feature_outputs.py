@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from smage.data import project_paths as _project_paths
@@ -94,7 +95,11 @@ def _feature_outputs(ctx, task_id) -> list:
             rel = rec.get("path")
             if not rel:
                 continue
-            path = ctx.project.path / rel
+            # Match the canonical spelling of paths decoded from
+            # ``project://`` stores: Windows is case-insensitive, and an
+            # output written on a case-sensitive file system can otherwise
+            # get a different string than the one a saved module recorded.
+            path = (ctx.project.path / rel).resolve()
             if not path.is_file():
                 continue
             if rec.get("signature") != ctx._feature_signature(
@@ -127,8 +132,15 @@ def _feature_output(ctx, parquet_path):
             for source, rec in (params.get("outputs") or {}).items():
                 if not isinstance(rec, dict) or not rec.get("path"):
                     continue
-                path = ctx.project.path / rec["path"]
-                if str(path) == str(parquet_path):
+                raw = ctx.project.path / rec["path"]
+                if (
+                    str(raw) == str(parquet_path)
+                    or os.path.normcase(str(raw))
+                    == os.path.normcase(str(parquet_path))
+                ):
+                    # Canonical spelling, like paths decoded from
+                    # ``project://`` stores.
+                    path = raw.resolve()
                     return {**rec, "parquet": str(path), "source": source,
                             "feature_task": node.get("id")}
     return None

@@ -2,12 +2,15 @@
 
 ## Highlights
 
-- **Region (table)** keeps the expand arrow on a collapsed Region. When every
-  Region is collapsed — or a saved module is reopened with all rows collapsed
-  — the arrow used to disappear because a lazily built Region row had no
-  children yet, so the tree could no longer be opened. A hidden placeholder
-  child now keeps the expander until the Sample and Sub-region rows are built
-  on expand.
+- **Region (table)** converted columns stay visible in downstream Gating and
+  Figure modules when the Region was drawn on a **Feature Down** output. The
+  feature output path was built from its saved relative name while the
+  module's records are decoded (and case-canonicalised) from `project://`
+  values; when the saved spelling differed — for example in a project created
+  or synced on a case-sensitive file system — the lookup missed and the
+  column disappeared, although Region Size still listed it. Feature output
+  paths are now canonicalised, and the Region adapters compare path keys so
+  case differences cannot hide a column.
 
 ## Downloads
 

@@ -905,5 +905,143 @@ def collapsed_region_keeps_expander() -> None:
         harness.close_window(window)
 
 
+@harness.case(
+    "mod.region_table.feature_output_paths", "L4", "region_table",
+    tags=("fast",),
+)
+def feature_output_paths() -> None:
+    """A Feature Down output remains visible when its spelling differs.
+
+    A saved ``project://`` path is decoded with ``Path.resolve`` (canonical
+    on-disk case), while a Feature Down record built its path from the saved
+    relative name.  On a project whose output name was written with another
+    case, the two strings differed and the Region column silently vanished
+    from downstream modules.
+    """
+    import pandas as pd
+
+    n = 100
+    x = np.tile(np.arange(n), n)
+    y = np.repeat(np.arange(n), n)
+    frame = pd.DataFrame({
+        "x": x.astype("int32"),
+        "y": y.astype("int32"),
+        "FL1-A": np.full(n * n, 10.0, dtype="float32"),
+    })
+    tasks = [harness.task_def(
+        "feature", task_id="feat-1", name="Feature Down", params={},
+        children=[harness.task_def(
+            "region_table", task_id="rt-1", name="Region (table)",
+            params={"files": []},
+            children=[harness.task_def(
+                "gating", task_id="g-1", name="Gating"
+            )],
+        )],
+    )]
+    project = harness.new_project(
+        "rt_feature_paths", rows=len(frame), tasks=tasks
+    )
+    source = project.data_dir / "case.parquet"
+    frame.to_parquet(source, index=False)
+    project.save_columns({source.name: list(frame.columns)})
+    project.save()
+
+    window = harness.new_window()
+    try:
+        harness.open_project(window, project)
+        ctx = window._ctx
+        from smage.data import feature_outputs as fo
+        from smage.data import files as _files
+        from smage.data import regions as R
+        from smage.modules.region_table import page as rt
+
+        feat = ctx._find_task_by_id("feat-1")
+        params = feat.setdefault("params", {})
+        params.update({
+            "feature": "Mask",
+            "rules": [{"method": "feature", "name": "Mask"}],
+        })
+        rel = _files._module_rel(ctx, "feat-1", "agg.parquet")
+        out_path = ctx.project.path / rel
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        frame.to_parquet(out_path, index=False)
+        # The module saved the output name with a different case than the
+        # file on disk — legal on Windows, and exactly the old failure.
+        spelled_rel = rel.replace("agg.parquet", "AGG.parquet")
+        params["outputs"] = {str(source): {
+            "path": spelled_rel,
+            "name": "agg_Mask",
+            "columns": list(frame.columns),
+            "signature": fo._feature_signature(
+                ctx, params, str(source), "feat-1"
+            ),
+        }}
+        ctx.project.save()
+        spelled = str(ctx.project.path / spelled_rel)
+        harness.check(Path(spelled).is_file(),
+                      "the spelled Feature output resolves on Windows")
+
+        window._open_module("rt-1", "region_table", "Region (table)")
+        harness.pump(600)
+        page = window.tabs.currentWidget()
+        page._region_files = [spelled]
+        store = {
+            "version": 1, "files": [spelled], "gates": [],
+            "regions": [{
+                "id": "r1", "name": "R", "visible": True,
+                "samples": {spelled: {"visible": True, "sub_regions": [{
+                    "id": "s1", "name": "1", "visible": True,
+                    "kind": "region",
+                    "in": [[[20, 60], [40, 60], [40, 80], [20, 80]]],
+                    "out": [],
+                }]}},
+            }],
+        }
+        page._region_store = store
+        R._region_store_save(ctx, page._region_task_def, store)
+        page._region_axes.update({"x": "x", "y": "y"})
+        rt._region_rebuild_files(ctx, page)
+        rt._region_rebuild_axes(ctx, page)
+        rt._region_rebuild_region_tree(ctx, page)
+        rt._region_convert_channel(ctx, page, "r1")
+        harness.wait_for(
+            lambda: page._region_channel_state is None, timeout=60,
+            message="conversion to finish",
+        )
+        rt._region_set_downstream_visible(ctx, page, "r1", True)
+        harness.pump(200)
+    finally:
+        harness.close_window(window)
+
+    # Reopen: the saved keys decode to the canonical case, like the project
+    # that failed on the other computer.
+    window = harness.new_window()
+    try:
+        harness.open_project(window, project)
+        ctx = window._ctx
+        feature_paths = [
+            rec.get("parquet") for rec in ctx._available_files("g-1")
+            if "feat-1" in str(rec.get("parquet"))
+        ]
+        harness.check(bool(feature_paths), "the Feature output is available")
+        canonical = feature_paths[0]
+        harness.check(
+            Path(canonical).name == "agg.parquet",
+            f"the record path is canonicalised: {canonical}",
+        )
+        for path in (canonical, spelled):
+            cols = ctx._columns_for(path, "g-1")
+            harness.check(
+                "R" in cols,
+                f"the Region column is visible for {Path(path).name}: {cols}",
+            )
+        values = ctx._column_data("g-1", canonical, ["R"]).get("R")
+        harness.check(values is not None, "the column reads downstream")
+        harness.eq(int(np.count_nonzero(values)), 20 * 20,
+                   "every event inside the square is marked")
+    finally:
+        harness.close_window(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

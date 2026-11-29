@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from smage.data import project_paths as _project_paths
+
 
 def _seg_applied_columns(ctx, task_id, parquet_path) -> dict:
     """{column_name: mask_path} exposed by upstream Segmentation modules.
@@ -133,7 +135,22 @@ def _region_table_applied_columns(ctx, task_id, parquet_path) -> dict:
         if task.get("id") == task_id or task.get("type") != "region_table":
             continue
         params = task.get("params") or {}
-        rec = (params.get("outputs") or {}).get(str(parquet_path))
+        outputs = params.get("outputs") or {}
+        rec = outputs.get(str(parquet_path))
+        if not isinstance(rec, dict) or not rec.get("rel"):
+            # A downstream module may pass a Feature Down output path built
+            # directly from its saved relative name, while the Region module
+            # recorded the canonical spelling decoded from its own store.
+            # Compare path keys so a case (or short-name) difference on
+            # Windows cannot hide the column.
+            key = _project_paths._path_key(parquet_path)
+            rec = None
+            for stored, value in outputs.items():
+                if isinstance(value, dict) and (
+                    _project_paths._path_key(stored) == key
+                ):
+                    rec = value
+                    break
         if not isinstance(rec, dict) or not rec.get("rel"):
             continue
         path = ctx.project.path / rec["rel"]

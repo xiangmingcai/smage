@@ -3,6 +3,19 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.7.3 — 2026-11-29
+
+- **Region (table)** converted columns stay visible in downstream Gating and
+  Figure modules when the Region was drawn on a **Feature Down** output. The
+  feature output path was built from its saved relative name while the
+  module's records are decoded (and case-canonicalised) from `project://`
+  values; when the spelling differed, the lookup missed and the column
+  disappeared even though Region Size still listed it. Feature output paths
+  are now canonicalised, and the Region adapters compare path keys so case
+  differences cannot hide a column.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.7.2 — 2026-11-29
 
 - **Region (table)** keeps the expand arrow on a collapsed Region. When every

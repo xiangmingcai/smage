@@ -365,6 +365,27 @@ def _region_channel_signature(path) -> str:
     return f"{int(st.st_size)}-{int(st.st_mtime_ns)}"
 
 
+def _region_sample_for(region, parquet_path):
+    """One Region's Sample for a file, tolerating different path spellings.
+
+    A Sample key saved as ``project://`` is decoded with ``Path.resolve``,
+    while a downstream module may pass the path a Feature Down output record
+    built directly from its saved relative name.  On Windows those two
+    strings can differ in case, so fall back to a canonical comparison.
+    """
+    samples = region.get("samples") or {}
+    sample = samples.get(str(parquet_path))
+    if sample is not None:
+        return sample
+    if not samples:
+        return None
+    key = _project_paths._path_key(parquet_path)
+    for path, value in samples.items():
+        if _project_paths._path_key(path) == key:
+            return value
+    return None
+
+
 def _region_geometry_signature(region, parquet_path) -> str:
     """Hash of one Region's sub-regions on one file.
 
@@ -372,7 +393,7 @@ def _region_geometry_signature(region, parquet_path) -> str:
     mask and downstream visibility are kept until the user converts again;
     this signature only drives the Status column.
     """
-    sample = (region.get("samples") or {}).get(str(parquet_path)) or {}
+    sample = _region_sample_for(region, parquet_path) or {}
     # Only the rings affect the mask.  Show flags and Sub-region names do not,
     # so renaming or hiding one must not mark the channel stale.
     geometry = [
@@ -399,7 +420,7 @@ def _region_table_signature(store, channels, parquet_path) -> str:
         entry = (channels or {}).get(region_id) or {}
         if not entry.get("downstream_visible"):
             continue
-        sample = (region.get("samples") or {}).get(str(parquet_path))
+        sample = _region_sample_for(region, parquet_path)
         if sample is None:
             continue
         items.append([
@@ -558,7 +579,7 @@ def _region_table_channel_options(ctx, task_id) -> list:
             for path, rec in (params.get("outputs") or {}).items():
                 if not isinstance(rec, dict) or not rec.get("rel"):
                     continue
-                if path not in (region.get("samples") or {}):
+                if _region_sample_for(region, path) is None:
                     continue
                 if name not in set(rec.get("columns") or []):
                     continue
