@@ -3,6 +3,23 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.7.6 — 2026-11-29
+
+- **Gating** shows the count and percent of a gate drawn on a generated
+  column: a converted **Region (table)** channel, a **Segmentation** mask,
+  a **Gate2Col** column, a **Cluster** label, a **Data Clean** flag, a
+  **Feature Up** column or a **Dimensionality Reduction** column. Such a
+  gate was drawn and filtered correctly, but the statistics worker — which
+  reads the data file itself — could not see a column stored in a companion
+  parquet, so the count stayed blank for the gate and for every gate below
+  it. The generated columns a gate needs are now resolved through the same
+  path the plot uses and handed to the worker.
+- Closing a window can no longer raise from a queued callback that pointed at
+  an already-destroyed widget (workflow-tree and settings-panel scroll
+  restore).
+
+See CHANGELOG.md for the complete list.
+
 ## 0.7.5 — 2026-11-29
 
 - **Subset** no longer hides columns that are created below it: a Region

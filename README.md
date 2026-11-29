@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.7.5`; modules and
+> **Status:** early development. The current release is `0.7.6`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,18 +17,18 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.7.5
+## What's new in 0.7.6
 
-- **Subset** no longer hides columns that are created below it. A Region
-  (table) channel, Segmentation mask or other generated column did not exist
-  where the Subset's column list was saved, so it can no longer be filtered
-  out by that list — the converted Region stays visible in downstream Figure
-  and Gating modules. A Subset placed below the Region can still hide its
-  column on purpose.
-- **Region (table) Convert** no longer freezes the window on a module with
-  many files. The channel-name check, polygon extraction and geometry
-  signatures run in the conversion worker, per-file progress only updates
-  that Region's row, and companion-parquet/row-count metadata is cached.
+- **Gating** shows the count and percent of a gate drawn on a generated
+  column — a converted **Region (table)** channel, a **Segmentation** mask,
+  a **Gate2Col** column, a **Cluster** label, a **Data Clean** flag, a
+  **Feature Up** column or a **Dimensionality Reduction** column. Previously
+  such a gate was drawn and filtered correctly, but its count stayed blank,
+  and every gate below it was blank too. All generated columns a gate needs
+  are now resolved through the same path the plot uses.
+- Closing a window can no longer raise from a queued callback that pointed at
+  an already-destroyed widget (workflow-tree and settings-panel scroll
+  restore).
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -72,7 +72,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.7.5 was released. Use a **Python 3.11** environment
+were current when Smage 0.7.6 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

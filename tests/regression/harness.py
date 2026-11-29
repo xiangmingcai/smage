@@ -296,7 +296,18 @@ def close_window(window) -> None:
         pass
     window.close()
     window.deleteLater()
+    # ``processEvents`` in ``pump`` runs zero-delay callbacks but not the
+    # DeferredDelete queued by ``deleteLater``.  Pump first, so callbacks the
+    # window left behind run while its widgets still exist, then flush the
+    # delete explicitly.  Skipping the flush leaks a whole widget tree per
+    # case; a script that opens a window per case then spends minutes
+    # re-polishing thousands of dead widgets whenever the app style sheet is
+    # re-applied on the next window.
+    from PySide6.QtCore import QCoreApplication, QEvent
+
     pump(100)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    pump(50)
 
 
 def new_window():

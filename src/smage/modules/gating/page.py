@@ -74,7 +74,6 @@ from smage.data import columns as _data_columns
 from smage.data import feature_outputs as _data_feature_outputs
 from smage.data import files as _data_files
 from smage.data import naming as _data_naming
-from smage.data import outputs as _data_outputs
 from smage.data import project_paths as _project_paths
 from smage.data import sampling as _data_sampling
 from smage.widgets.gate_editor import editor as _widgets_gate_editor_editor
@@ -3164,15 +3163,28 @@ def _gating_request_stats(ctx, page, affected=None, full=False) -> None:
         full_scope, ids = getattr(page, "_gating_stats_scope", (False, set()))
         if not full_scope:
             page._gating_stats_scope = (False, set(ids) | set(affected))
-    # Mask columns exposed by an upstream Segmentation module are not in
-    # the data file; resolve them here and hand them to the worker.
+    # Generated columns (Segmentation masks, converted Region channels, Region
+    # (table) columns, Gate2Col, Cluster labels …) are not stored in the data
+    # file, so the statistics worker cannot read them itself.  Resolve every
+    # column the gates need that is not a base column here and hand it over.
+    # A gate drawn on such a column used to stay without a count/percent.
     virtual = {}
-    for name, mask_path in _data_outputs._seg_applied_columns(ctx,
-        page._gating_task_id, parquet_path
-    ).items():
-        arr = _data_outputs._seg_mask_values(ctx, parquet_path, mask_path)
-        if arr is not None:
-            virtual[name] = arr
+    by_id = {g["id"]: g for g in gates}
+    needed = set()
+    for gate in gates:
+        needed |= _gate_needed_columns(gate, by_id)
+    generated = [name for name in needed if name not in base_columns]
+    if generated:
+        try:
+            values = ctx._column_data(
+                page._gating_task_id, parquet_path, generated,
+                row_filter=False,
+            )
+        except Exception:  # noqa: BLE001 - a bad column must not kill stats
+            values = {}
+        for name, arr in values.items():
+            if arr is not None:
+                virtual[name] = arr
     subsample = _data_sampling._subsample_row_index(
         ctx, page._gating_task_id, parquet_path
     )

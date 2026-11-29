@@ -4,6 +4,25 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.7.6] — 2026-11-29
+
+### Fixed
+
+- **Gating** shows count and percent for a gate drawn on a generated column
+  — a converted **Region (table)** channel, a **Segmentation** mask, a
+  **Gate2Col** column, a **Cluster** label, a **Data Clean** flag, a
+  **Feature Up** column or a **Dimensionality Reduction** column. The
+  statistics worker read only the columns stored in the data file and
+  resolved Segmentation masks by itself, so a gate on any other generated
+  column was drawn and filtered correctly but its count stayed blank — and
+  every gate below it inherited the blank count. All generated columns the
+  gates need are now resolved through the same path the plot uses and handed
+  to the worker.
+- Building or closing a window no longer leaves a queued callback pointing at
+  a widget that was already destroyed: the workflow-tree scroll restore and
+  the settings-panel scroll restore are bound to their window, so the call
+  is dropped instead of raising from the event loop.
+
 ## [0.7.5] — 2026-11-29
 
 ### Fixed

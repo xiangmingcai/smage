@@ -211,6 +211,12 @@ def auto_open_first_file() -> None:
         harness.eq(page._gating_files, [records[0].get("parquet")])
         harness.eq(preview.get("x"), "FSC-A")
         harness.eq(preview.get("y"), "SSC-A")
+        # The scatter is drawn from a sampled pool, which a loaded machine
+        # may still be building when the file switch returns.
+        harness.wait_for(
+            lambda: bool(page._gating_plot_widget.getPlotItem().items),
+            timeout=30, message="the selected file to be drawn",
+        )
         harness.check(
             bool(page._gating_plot_widget.getPlotItem().items),
             "the selected file is drawn",

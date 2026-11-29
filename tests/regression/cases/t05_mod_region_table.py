@@ -178,7 +178,13 @@ def _grid_case(case_id: str, two_files: bool = False):
     rt._region_rebuild_files(ctx, page)
     rt._region_rebuild_detect_panel(ctx, page)
     rt._region_switch_file(ctx, page, str(parquet))
-    harness.pump(300)
+    # The preview reads a sampled pool; under load it may still be building
+    # when the switch returns, so wait for the scatter instead of assuming a
+    # fixed delay is enough.
+    harness.wait_for(
+        lambda: getattr(page, "_region_scatter_item", None) is not None,
+        timeout=30, message="the preview scatter to be drawn",
+    )
     return window, project, page, ctx, str(parquet), rt
 
 
@@ -1039,6 +1045,40 @@ def feature_output_paths() -> None:
         harness.check(values is not None, "the column reads downstream")
         harness.eq(int(np.count_nonzero(values)), 20 * 20,
                    "every event inside the square is marked")
+
+        # A gate drawn on the generated column must show its count/percent.
+        # The statistics worker reads the data file itself, so a companion
+        # parquet column is invisible to it unless the module hands the
+        # values over.
+        from smage.modules.gating import page as gp
+        from smage.widgets.gate_editor import editor as ge
+
+        window._open_module("g-1", "gating", "Gating")
+        harness.pump(600)
+        gate_page = window.tabs.currentWidget()
+        gate_page._gating_files = [canonical]
+        gp._gating_refresh_files(ctx, gate_page)
+        gp._gating_update_tools(ctx, gate_page)
+        gp._gating_reload_rois(ctx, gate_page)
+        ge._gating_render(ctx, gate_page)
+        gp._gating_update_roi_visibility(ctx, gate_page)
+        ge._gating_rebuild_settings(ctx, gate_page)
+        harness.pump(200)
+        gate_page._gating_preview["x"] = "R"
+        gate_page._gating_preview["y"] = "x"
+        gp._gating_add_gate(ctx, gate_page, "range", (0.5, 1.5))
+        gate = gate_page._gating_gates[-1]
+        harness.wait_for(
+            lambda: gate["id"] in getattr(gate_page, "_gating_last_stats", {}),
+            timeout=30, message="the gate statistics",
+        )
+        count, pct = gate_page._gating_last_stats[gate["id"]]
+        harness.eq(count, 20 * 20,
+                   "the gate on the generated column counts its events")
+        harness.check(
+            pct is not None and pct > 0,
+            f"the gate shows a percentage: {pct}",
+        )
     finally:
         harness.close_window(window)
 

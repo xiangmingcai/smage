@@ -1148,9 +1148,12 @@ class WorkflowTreeMixin:
         finally:
             self._tree_restoring = False
             if anchor is not None:
-                # Let the tree lay out the new cards before scrolling.
+                # Let the tree lay out the new cards before scrolling.  Bound
+                # to the window: a rebuild followed by a close would otherwise
+                # touch a deleted tree from the queued callback.
                 QTimer.singleShot(
-                    0, lambda a=anchor: self._restore_workflow_scroll(a)
+                    0, self,
+                    lambda a=anchor: self._restore_workflow_scroll(a),
                 )
 
     def _workflow_scroll_anchor(self):

@@ -2,16 +2,16 @@
 
 ## Highlights
 
-- **Subset** no longer hides columns created below it. A Region (table)
-  channel, Segmentation mask or other generated column did not exist where
-  the Subset's column list was saved, so that list can no longer filter it
-  out — converted Regions stay visible in downstream Figure and Gating
-  modules. A Subset placed below the generating module can still hide its
-  column on purpose.
-- **Region (table) Convert** no longer freezes the window on a module with
-  many files. The channel-name check, polygon extraction and geometry
-  signatures run in the conversion worker, per-file progress only updates
-  that Region's row, and companion-parquet/row-count metadata is cached.
+- **Gating** shows the count and percent of a gate drawn on a generated
+  column: a converted **Region (table)** channel, a **Segmentation** mask,
+  a **Gate2Col** column, a **Cluster** label, a **Data Clean** flag, a
+  **Feature Up** column or a **Dimensionality Reduction** column. Such a
+  gate was drawn and filtered correctly, but the statistics worker could not
+  see a column stored in a companion parquet, so the count stayed blank for
+  the gate and for every gate below it.
+- Closing a window can no longer raise from a queued callback that pointed at
+  an already-destroyed widget (workflow-tree and settings-panel scroll
+  restore).
 
 ## Downloads
 

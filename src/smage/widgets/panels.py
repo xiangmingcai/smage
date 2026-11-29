@@ -105,7 +105,10 @@ def _clear_settings_layout(ctx, layout) -> None:
     value = scroll.verticalScrollBar().value()
     ctx._clear_layout(layout)
     bar = scroll.verticalScrollBar()
-    QTimer.singleShot(0, lambda: bar.setValue(value))
+    # Bind the callback to the scroll area: if the panel is rebuilt again or
+    # its window closes before the event loop runs, the call is dropped
+    # instead of touching a deleted scroll bar.
+    QTimer.singleShot(0, scroll, lambda: bar.setValue(value))
 
 
 def _file_nav_row(ctx, combo, enabled: bool) -> QWidget:
