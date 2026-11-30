@@ -399,7 +399,7 @@ def _ensure_image_index(ctx, parquet_path):
         ctx._image_index_cache = cache
     ent = cache.get(parquet_path)
     if ent is not None and ent.get("manifest") is not None:
-        # A generate module (Gate2Col, Feature Up, Unmix, …) can rewrite the
+        # A generate module (Gate2Col, Map, Unmix, …) can rewrite the
         # same output parquet and rebuild its pyramid.  Returning the cached
         # entry would keep the old manifest and level arrays, so a renamed
         # channel would silently fall back to the first column (x) and look

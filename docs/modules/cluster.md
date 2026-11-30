@@ -40,8 +40,8 @@ A cluster label per event, exposed as a column to downstream modules.
   finishes, fails or is cancelled; stale runs are cleaned when the project
   opens, and all scratch data is removed when it closes.
 - Cluster labels are integers; use them as the **feature channel** in
-  [Feature Down](feature-down.md) to build per-cluster feature tables.
+  [Aggregation](aggregation.md) to build per-cluster feature tables.
 
 ## Related
 
-[Dimensionality Reduction](dimred.md) · [Feature Down](feature-down.md) · [Heatmap](heatmap.md)
+[Dimensionality Reduction](dimred.md) · [Aggregation](aggregation.md) · [Heatmap](heatmap.md)

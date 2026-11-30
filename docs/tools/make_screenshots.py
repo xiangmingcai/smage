@@ -64,7 +64,7 @@ def _tabular_project():
 
     figure = harness.task_def("figure", task_id="figure-docs", name="Figure")
     feature = harness.task_def(
-        "feature", task_id="feature-docs", name="Feature Down",
+        "aggregation", task_id="feature-docs", name="Aggregation",
         params={
             "feature": "group", "files": [path], "ignore_values": [],
             "rules": [
@@ -156,8 +156,8 @@ def main() -> int:
         window._close_module_page(window.tabs.currentWidget())
         harness.pump(150)
 
-        window._open_module("feature-docs", "feature", "Feature Down")
-        save(window.tabs.currentWidget(), "feature-down")
+        window._open_module("feature-docs", "aggregation", "Aggregation")
+        save(window.tabs.currentWidget(), "aggregation")
         window._close_module_page(window.tabs.currentWidget())
         harness.pump(150)
 

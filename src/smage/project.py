@@ -25,9 +25,48 @@ import numpy as np
 
 from smage.data import project_paths as _project_paths
 
-PROJECT_VERSION = "0.7.7"
+PROJECT_VERSION = "0.8.0"
 DATA_DIRNAME = "data"
 MANIFEST_FILENAME = "project.json"
+# Module types renamed after 0.7.x: "Feature Down" is now "Aggregation"
+# (type ``aggregation``) and "Feature Up" is now "Map" (type ``map``).  A
+# project saved with the old types is migrated when it is opened.
+_TASK_TYPE_RENAMES = {"feature": "aggregation", "feature_up": "map"}
+_TASK_NAME_RENAMES = {"Feature Down": "Aggregation", "Feature Up": "Map"}
+
+
+def _migrate_module_identities(workflow: dict) -> bool:
+    """Rename the old Feature Down/Up task types and their default names.
+
+    Only the default names are changed; a name the user chose is kept.  Task
+    ids are untouched (``feature-xxxxxxxx`` stays), so module folders, saved
+    outputs and every record that refers to them keep working.
+    """
+    import re
+
+    default_name = re.compile(r"^(Feature Down|Feature Up)( \d+)?$")
+    changed = False
+    stack = list(workflow.get("tasks") or [])
+    while stack:
+        task = stack.pop()
+        if not isinstance(task, dict):
+            continue
+        new_type = _TASK_TYPE_RENAMES.get(task.get("type"))
+        if new_type:
+            task["type"] = new_type
+            changed = True
+        name = task.get("name")
+        if isinstance(name, str):
+            match = default_name.match(name)
+            if match:
+                task["name"] = (
+                    _TASK_NAME_RENAMES[match.group(1)]
+                    + (match.group(2) or "")
+                )
+                changed = True
+        stack.extend(task.get("children") or [])
+    return changed
+
 # Window/UI preferences (tree expansion, …), kept out of the manifest so they
 # never mix with the data description.
 UI_STATE_FILENAME = "ui_state.json"
@@ -128,6 +167,7 @@ class Project:
         project.workflow = _project_paths._resolve_paths(
             manifest.get("workflow", {"tasks": []}), old_root, project.path
         )
+        identities_changed = _migrate_module_identities(project.workflow)
         project._hydrate_masks(project.workflow)
 
         # Legacy Module stores contain absolute paths too.  Rewrite them even
@@ -142,7 +182,12 @@ class Project:
             stores_changed = _project_paths._migrate_module_stores(
                 project.path, old_root
             )
-        if needs_store_migration or stores_changed or not manifest.get("identity_root"):
+        if (
+            needs_store_migration or stores_changed or identities_changed
+            or not manifest.get("identity_root")
+        ):
+            # The renamed module types are written back immediately, so the
+            # project is upgraded even when the user closes it without saving.
             project.save()
         return project
 

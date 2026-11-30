@@ -29,7 +29,7 @@ Every pixel becomes a row with its `x`, `y` and channel values.
 </div>
 
 Unmix and Illumination Correction prepare the channels that segmentation,
-Regions and Feature Down read:
+Regions and Aggregation read:
 
 - Add **Unmix** when channels overlap spectrally; define the spectra and let
   Smage solve the per-pixel contributions.
@@ -81,7 +81,7 @@ multi-selection.
   <iframe src="https://www.youtube-nocookie.com/embed/RUqDa3ZN38o" title="Aggregate per object" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
 </div>
 
-1. Add **Feature Down**.
+1. Add **Aggregation**.
 2. Set **Feature channel** to the mask column.
 3. Add one aggregation rule per marker (for example `Mean` of `CD8`).
 4. Check the **Background ignore** values so the background label is excluded.
@@ -105,7 +105,7 @@ define populations or exclude debris before aggregation:
 - draw child and boolean gates as needed (NOT / AND / OR);
 - gate membership becomes 0/1 columns that downstream modules can use.
 
-Feature Down can aggregate a gate column as an extra rule (the mean per
+Aggregation can aggregate a gate column as an extra rule (the mean per
 object is the fraction of that object inside the gate), and Figure can use
 the gate as a filter.
 
@@ -134,6 +134,6 @@ the gate as a filter.
 ## Notes
 
 - Converted Regions are ordinary 0/1 channels downstream, so they can also be
-  used as a Feature Down group key, gate input or Figure channel.
-- Feature Up can map per-class values back onto individual objects for
+  used as a Aggregation group key, gate input or Figure channel.
+- Map can map per-class values back onto individual objects for
   plotting.

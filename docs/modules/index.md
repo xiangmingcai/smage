@@ -10,7 +10,7 @@ own settings, and passes the result down.
 
 - **Save vs Run.** Changing settings marks a module as modified. Downstream
   modules only see the *saved* state, so press **Save** after editing.
-  Modules that produce data (Import, Segmentation, Feature Down, Feature Up,
+  Modules that produce data (Import, Segmentation, Aggregation, Map,
   Gate2Col) also have a **Run/Calculate** action that writes their output.
 - **Locking.** A module that has saved output locks; upstream modules cannot
   be changed until the output is removed or the module is unlocked. Smage
@@ -18,7 +18,7 @@ own settings, and passes the result down.
 - **Generated files.** Only some modules write files: Data Import writes the
   normalized table, Segmentation writes masks, Unmix writes unmixed columns
   for tables and unmixed image channels, Region writes converted 0/1 channels,
-  and Feature Down/Up and Gate2Col write new tables. Other modules compute on
+  and Aggregation/Up and Gate2Col write new tables. Other modules compute on
   demand and are always up to date with the saved settings above them.
 - **Display-only steps.** The Scale module never changes values — it only
   changes how they are drawn.
@@ -43,8 +43,8 @@ own settings, and passes the result down.
 | Analyse | [Region Size](region-size.md) | Area of each Region in each file (pixels, events or coordinate area) |
 | Generate | [Unmix — Spectrum Extraction](unmix.md) | Build reference spectra from single stains |
 | Generate | [Unmix — Matrix Unmixing](unmix-matrix.md) | Signatures, similarity and generated unmixed channels |
-| Features | [Feature Down](feature-down.md) | Aggregate values per class into a feature table |
-| Features | [Feature Up](feature-up.md) | Map feature-table columns back to events |
+| Features | [Aggregation](aggregation.md) | Aggregate values per class into a feature table |
+| Features | [Map](map.md) | Map feature-table columns back to events |
 | Features | [Gate2Col](gate2col.md) | Turn gate membership into 0/1 columns |
 | Compute | [Cluster](cluster.md) | K-means, FlowSOM, PhenoGraph, Leiden, DBSCAN, Hierarchical, PARC |
 | Compute | [Dimensionality Reduction](dimred.md) | UMAP or t-SNE embeddings |

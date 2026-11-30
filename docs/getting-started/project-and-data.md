@@ -33,7 +33,7 @@ MyExperiment.smage\
 | Segmentation | Mask files (one per image) |
 | Illumination Correction | Estimated correction masks |
 | Unmix | Generated unmixed-column tables and image pyramids |
-| Feature Down / Feature Up / Gate2Col | Generated Parquet tables |
+| Aggregation / Map / Gate2Col | Generated Parquet tables |
 | Everything else | Only settings, inside `project.json` |
 
 ## Temporary files

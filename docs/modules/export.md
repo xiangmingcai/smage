@@ -29,8 +29,8 @@ written with the same dtype. The dtype of a channel comes from where its
 values live:
 
 - imported columns use the dtype of the stored parquet column;
-- generated columns (Unmix, Gate2Col, Region, Segmentation mask, Feature Up,
-  Dimred, Cluster, Data Clean, Feature Down) use the dtype stored in their
+- generated columns (Unmix, Gate2Col, Region, Segmentation mask, Map,
+  Dimred, Cluster, Data Clean, Aggregation) use the dtype stored in their
   output file;
 - values computed on the fly (Compensation, Illumination, Batch Align,
   Calculation) count as float32;
@@ -60,7 +60,7 @@ log of what was written and where.
   display-only and is never applied to exported numbers.
 - Gate columns can be added to the exported table with
   [Gate2Col](gate2col.md); per-class values can be added with
-  [Feature Up](feature-up.md).
+  [Map](map.md).
 - uint64, int64, float16 and float64 are TIFF extensions; some viewers cannot
   open them. uint8, uint16 and float32 are the most portable choice.
 

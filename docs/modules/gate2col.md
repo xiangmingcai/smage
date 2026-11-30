@@ -23,8 +23,8 @@ downstream modules.
 - Only gates from gating modules **above** this module are offered.
 - Boolean gates (NOT/AND/OR) can be converted like any other gate.
 - The output columns are ordinary numeric columns: they can be plotted,
-  clustered or aggregated with [Feature Down](feature-down.md).
+  clustered or aggregated with [Aggregation](aggregation.md).
 
 ## Related
 
-[Gating](gating.md) · [Feature Down](feature-down.md) · [Export](export.md)
+[Gating](gating.md) · [Aggregation](aggregation.md) · [Export](export.md)

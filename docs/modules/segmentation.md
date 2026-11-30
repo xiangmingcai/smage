@@ -91,7 +91,7 @@ part of the saved project data and is not copied by **Save Project As**.
 ## Notes
 
 - The mask column is a valid **feature channel** for
-  [Feature Down](feature-down.md) and can be used for gating, plotting and
+  [Aggregation](aggregation.md) and can be used for gating, plotting and
   export.
 - Cellpose and StarDist run in the separate environment created by the
   Extension Manager; their models are downloaded on first use.
@@ -99,4 +99,4 @@ part of the saved project data and is not copied by **Save Project As**.
 
 ## Related
 
-[Feature Down](feature-down.md) · [Region](region.md) · [Figure](figure.md)
+[Aggregation](aggregation.md) · [Region](region.md) · [Figure](figure.md)

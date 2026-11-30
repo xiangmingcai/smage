@@ -1,9 +1,9 @@
-# Feature Down
+# Aggregation
 
 Aggregates per-cell (or per-event) values into one row per class, producing a
 feature table that can be clustered, plotted or exported.
 
-![Feature Down](../assets/screenshots/feature-down.png)
+![Aggregation](../assets/screenshots/aggregation.png)
 
 ## Settings
 
@@ -68,4 +68,4 @@ downstream modules.
 
 ## Related
 
-[Segmentation](segmentation.md) · [Feature Up](feature-up.md) · [Heatmap](heatmap.md)
+[Segmentation](segmentation.md) · [Map](map.md) · [Heatmap](heatmap.md)

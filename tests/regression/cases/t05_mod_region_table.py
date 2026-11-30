@@ -935,7 +935,7 @@ def feature_output_paths() -> None:
         "FL1-A": np.full(n * n, 10.0, dtype="float32"),
     })
     tasks = [harness.task_def(
-        "feature", task_id="feat-1", name="Feature Down", params={},
+        "aggregation", task_id="feat-1", name="Feature Down", params={},
         children=[harness.task_def(
             "region_table", task_id="rt-1", name="Region (table)",
             params={"files": []},

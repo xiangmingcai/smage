@@ -4,6 +4,29 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.8.0] — 2026-11-30
+
+### Changed
+
+- **Feature Down** is renamed **Aggregation** (task type `aggregation`) and
+  **Feature Up** is renamed **Map** (task type `map`) — in the workflow tree,
+  the Add-module menu, module titles and dialogs, logs, documentation and the
+  release package. The module icons are unchanged.
+- Opening a project saved with the old module types upgrades it: the task
+  type becomes the new one and the default module name is renamed
+  (`Feature Down`, `Feature Up`, and duplicates such as `Feature Down 2`).
+  A name you typed yourself is kept. Task ids (`feature-xxxxxxxx`) do not
+  change, so `Module/` folders, saved outputs, Region channels, Subset
+  filters and Gating stores stay valid. The upgrade is written to
+  `project.json` immediately, so it survives closing without saving.
+- **Map** pairs files by name in **either direction**: a feature table
+  (`cells_Mask`) and its event file (`cells.tif`) match whether the table is
+  the From or the To side, so channels can be mapped onto events and event
+  channels into a feature table. Names pair at a separator boundary
+  (`cells` matches `cells_Mask`, but not an unrelated `cells2`), and the
+  closest name wins. The From/To help text no longer calls the files
+  "aggregated" / "target", since either direction is valid.
+
 ## [0.7.7] — 2026-11-30
 
 ### Added

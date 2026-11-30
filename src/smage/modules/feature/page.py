@@ -1,4 +1,4 @@
-"""Feature Down module: aggregate per-class features and ignore background values."""
+"""Aggregation module: aggregate per-class features and ignore background values."""
 from __future__ import annotations
 
 
@@ -469,7 +469,7 @@ def _feat_ignore_section(ctx, page) -> QWidget:
 
     note = QLabel(
         "Ignored values will be missing from the matching data in "
-        "Feature Up. That is expected, not an error."
+        "Map. That is expected, not an error."
     )
     note.setWordWrap(True)
     note.setStyleSheet("color: #8a94a6; font-size: 8pt;")
@@ -580,7 +580,7 @@ def _feat_feature_source_sig(ctx, task_id, path, feature) -> str:
         parts.append(["seg", _feat_file_stat(ctx, mask_path)])
     for kind, getter in (
         ("gate2col", partial(_data_feature_outputs._gate2col_applied_columns, ctx)),
-        ("feature_up", partial(_data_feature_outputs._feature_up_applied_columns, ctx)),
+        ("map", partial(_data_feature_outputs._feature_up_applied_columns, ctx)),
         ("dimred", partial(_data_outputs._dimred_applied_columns, ctx)),
         ("cluster", partial(_data_outputs._cluster_applied_columns, ctx)),
         ("dc", partial(_data_outputs._dc_applied_columns, ctx)),
@@ -2077,7 +2077,7 @@ def _feat_poll(ctx, page) -> None:
         if status is not None:
             status.setText("Calculation failed")
         _feat_log(ctx, page, f"✗ {error}")
-        ctx.statusBar().showMessage("Feature Down calculation failed")
+        ctx.statusBar().showMessage("Aggregation calculation failed")
         return
 
     params = page._feat_params

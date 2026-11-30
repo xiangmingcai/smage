@@ -2,17 +2,17 @@
 
 ## Highlights
 
-- **Subset**: drag a row in the **Columns** list to set the order downstream
-  modules use. After **Save**, channel dropdowns, figure axes and export
-  column order all follow it.
-- **Gating** no longer closes on Windows while a gate is in its active subset
-  view: a cyclic garbage collection could start while the mask-filtered
-  scatter was being built or the gate tree saved, and finalising Qt objects
-  there aborted the process. Collections are now deferred out of those paths.
-- Marking a gate as **Per-file gate** keeps the view unchanged instead of
-  showing every gate until the next click.
-- Dense scatter plots draw faster and allocate far less (colours are
-  quantised to 256 levels instead of one brush per point).
+- **Feature Down** is now **Aggregation** and **Feature Up** is now **Map**
+  — in the workflow tree, the Add-module menu, module titles, docs and the
+  package. The icons are the same.
+- **Older projects upgrade on open**: the old task types and default module
+  names are renamed; your own module names, task ids, module folders and
+  saved outputs stay as they are, and the upgrade is written back to the
+  project immediately.
+- **Map** matches files in either direction: a feature table and its event
+  file pair by name whether the table is the From or the To side, so
+  channels can be mapped onto events and event channels into a feature
+  table. Names pair at a separator (`cells` ↔ `cells_Mask`, not `cells2`).
 
 ## Downloads
 

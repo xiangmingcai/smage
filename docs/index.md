@@ -13,7 +13,7 @@ compensation, unmixing, segmentation, clustering, feature tables and export.
 ![Smage workflow](assets/screenshots/workflow.png)
 
 !!! info "Status"
-    Smage is in early development (`0.7.7`). Modules, file formats and
+    Smage is in early development (`0.8.0`). Modules, file formats and
     settings may still change between releases. Windows 10/11 (64-bit) only.
 
 ## What you can do
@@ -112,8 +112,8 @@ compensation, unmixing, segmentation, clustering, feature tables and export.
 
     ---
 
-    Aggregate per class with Feature Down, map values back to events with
-    Feature Up, and turn gates into columns.
+    Aggregate per class with Aggregation, map values back to events with
+    Map, and turn gates into columns.
 
 -   :material-export: **Export**
 
@@ -133,7 +133,7 @@ than a chain of ad-hoc scripts.
 ```mermaid
 flowchart LR
     A[Data Import] --> B[Unmix]
-    B --> C[Feature Down]
+    B --> C[Aggregation]
     C --> D[Gating]
     D --> E[Figure]
 ```

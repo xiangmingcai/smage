@@ -43,7 +43,7 @@ def _open(case_id: str):
     ])
 
     task = harness.task_def(
-        "feature_up", task_id="fup-1", name="Feature Up",
+        "map", task_id="fup-1", name="Feature Up",
         params={
             "from_files": [str(from_path)],
             "to_files": [str(to_path)],
@@ -59,7 +59,7 @@ def _open(case_id: str):
 
     window = harness.new_window()
     harness.open_project(window, project)
-    window._open_module("fup-1", "feature_up", "Feature Up")
+    window._open_module("fup-1", "map", "Feature Up")
     harness.pump(350)
     return window, project, window.tabs.currentWidget(), str(to_path)
 
@@ -183,7 +183,7 @@ def match_uses_display_names() -> None:
          "parquet": str(from_path), "rows": 4},
     ])
     task = harness.task_def(
-        "feature_up", task_id="fup-match", name="Feature Up",
+        "map", task_id="fup-match", name="Feature Up",
         params={
             "from_files": [str(from_path)],
             "to_files": [str(to_path)],
@@ -197,7 +197,7 @@ def match_uses_display_names() -> None:
 
     window = harness.new_window()
     harness.open_project(window, project)
-    window._open_module("fup-match", "feature_up", "Feature Up")
+    window._open_module("fup-match", "map", "Feature Up")
     harness.pump(300)
     try:
         ctx = window._ctx
@@ -243,6 +243,23 @@ def match_uses_display_names() -> None:
             feature_up_page._fup_default_to(ctx, page, str(from_path)),
             str(to_path),
             "the display-name prefix pairs the files",
+        )
+        # The same rule works in the other direction: the event file is the
+        # From side and the feature table is the To side.
+        page._fup_params["to_files"] = [str(from_path)]
+        harness.eq(
+            feature_up_page._fup_default_to(ctx, page, str(to_path)),
+            str(from_path),
+            "the pairing also works when the feature table is the To side",
+        )
+        page._fup_params["to_files"] = [str(to_path)]
+        harness.eq(
+            feature_up_page._fup_name_match("cells", "cells_Mask"), 5,
+            "a suffix at a separator is a match",
+        )
+        harness.eq(
+            feature_up_page._fup_name_match("cells", "cells2"), 0,
+            "a different sample name is not a prefix match",
         )
         with harness.patch_dialogs(
             feature_up_page, information=QMessageBox.StandardButton.Ok

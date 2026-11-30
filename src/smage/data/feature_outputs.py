@@ -1,4 +1,4 @@
-"""Feature Up / Gate2Col output records and their values.
+"""Map / Gate2Col output records and their values.
 
 Qt-free: parquet reads only (numpy/pandas imported locally).
 """
@@ -85,7 +85,7 @@ def _feature_outputs(ctx, task_id) -> list:
     for task in ctx._task_chain(task_id):
         if task.get("id") == task_id:
             continue
-        if task.get("type") != "feature":
+        if task.get("type") != "aggregation":
             continue
         params = ctx._feature_params_for(task)
         outputs = params.get("outputs") or {}
@@ -126,7 +126,7 @@ def _feature_output(ctx, parquet_path):
         return None
     for task in ctx.project.workflow.get("tasks", []):
         for node in ctx._walk_tasks(task):
-            if node.get("type") != "feature":
+            if node.get("type") != "aggregation":
                 continue
             params = ctx._feature_params_for(node)
             for source, rec in (params.get("outputs") or {}).items():
@@ -150,7 +150,7 @@ def _feature_params_for(ctx, task_def) -> dict:
     """Saved params of a Feature task (its live snapshot while open)."""
     task_id = task_def.get("id")
     reg = ctx._module_registry.get(task_id)
-    if reg is not None and reg.get("task_type") == "feature":
+    if reg is not None and reg.get("task_type") == "aggregation":
         snap = getattr(reg["page"], "_feat_snapshot", None)
         if isinstance(snap, dict):
             return snap
@@ -199,10 +199,10 @@ def _feature_up_signature(ctx, params, to_path, task_id=None) -> str:
 
 
 def _feature_up_params_for(ctx, task_def) -> dict:
-    """Saved params of a Feature Up task (its live snapshot while open)."""
+    """Saved params of a Map task (its live snapshot while open)."""
     task_id = task_def.get("id")
     reg = ctx._module_registry.get(task_id)
-    if reg is not None and reg.get("task_type") == "feature_up":
+    if reg is not None and reg.get("task_type") == "map":
         snap = getattr(reg["page"], "_fup_snapshot", None)
         if isinstance(snap, dict):
             return snap
@@ -210,7 +210,7 @@ def _feature_up_params_for(ctx, task_def) -> dict:
 
 
 def _feature_up_applied_columns(ctx, task_id, parquet_path) -> dict:
-    """{column_name: record} exposed by upstream Feature Up modules.
+    """{column_name: record} exposed by upstream Map modules.
 
     Each record is ``{"parquet": abs_path, "channel": name, "kind":
     "image"|"table"}``. Only outputs whose saved signature still matches
@@ -220,7 +220,7 @@ def _feature_up_applied_columns(ctx, task_id, parquet_path) -> dict:
         return {}
     out = {}
     for task in ctx._task_chain(task_id):
-        if task.get("id") == task_id or task.get("type") != "feature_up":
+        if task.get("id") == task_id or task.get("type") != "map":
             continue
         params = ctx._feature_up_params_for(task)
         rec = (params.get("outputs") or {}).get(parquet_path)
@@ -243,7 +243,7 @@ def _feature_up_applied_columns(ctx, task_id, parquet_path) -> dict:
 
 
 def _feature_up_column_values(ctx, parquet_path, rec, name):
-    """Row-aligned float64 values of one Feature Up column (for scatter)."""
+    """Row-aligned float64 values of one Map column (for scatter)."""
     import numpy as np
     import pandas as pd
 
@@ -285,7 +285,7 @@ def _feature_up_column_values(ctx, parquet_path, rec, name):
 
 
 def _feature_up_raster(ctx, rec, bbox, spacing):
-    """Return (scalar_2d, data_rect) for a Feature Up channel over a bbox."""
+    """Return (scalar_2d, data_rect) for a Map channel over a bbox."""
     if not isinstance(rec, dict) or not rec.get("parquet"):
         return None, None
     ent = ctx._ensure_image_index(rec["parquet"])

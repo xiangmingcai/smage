@@ -142,7 +142,7 @@ exact coordinate area of the stored polygons.
 
 A converted, downstream-visible Region is an ordinary numeric column: it can
 be plotted on a Figure axis, used in a Heatmap, aggregated by
-[Feature Down](feature-down.md), turned into a feature, or exported. A file
+[Aggregation](aggregation.md), turned into a feature, or exported. A file
 without a Sample has no such column and is reported as unavailable.
 
 ## Notes

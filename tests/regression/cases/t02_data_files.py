@@ -299,5 +299,60 @@ def rename_display() -> None:
         _close(window)
 
 
+@harness.case("data.module_type_migration", "L2", "data", tags=("fast",))
+def module_type_migration() -> None:
+    """Old Feature Down/Up tasks open as Aggregation/Map and are upgraded.
+
+    The upgrade is written back when the project is opened, so closing it
+    without saving still leaves the new types on disk.
+    """
+    import json
+
+    from smage.project import Project
+
+    tasks = [
+        harness.task_def("feature", task_id="feat-1", name="Feature Down"),
+        harness.task_def("feature_up", task_id="fup-1", name="Feature Up"),
+        harness.task_def("feature", task_id="feat-2", name="Feature Down 2"),
+        harness.task_def("feature", task_id="feat-3", name="My own name"),
+    ]
+    project = harness.new_project("legacy_module_types", rows=20, tasks=tasks)
+    manifest = project.path / "project.json"
+    raw = json.loads(manifest.read_text(encoding="utf-8"))
+    harness.eq(
+        [task["type"] for task in raw["workflow"]["tasks"][0]["children"]],
+        ["feature", "feature_up", "feature", "feature"],
+        "the fixture was saved with the old types",
+    )
+
+    loaded = Project.load(project.path)
+    children = loaded.workflow["tasks"][0]["children"]
+    harness.eq(
+        [task["type"] for task in children],
+        ["aggregation", "map", "aggregation", "aggregation"],
+        "the old task types became Aggregation/Map",
+    )
+    harness.eq(
+        [task["name"] for task in children],
+        ["Aggregation", "Map", "Aggregation 2", "My own name"],
+        "default names change, a user name is kept",
+    )
+
+    written = json.loads(manifest.read_text(encoding="utf-8"))
+    stored = written["workflow"]["tasks"][0]["children"]
+    harness.eq(
+        [task["type"] for task in stored],
+        ["aggregation", "map", "aggregation", "aggregation"],
+        "the upgrade is written when the project is opened",
+    )
+    harness.eq(stored[2]["name"], "Aggregation 2")
+
+    again = Project.load(project.path)
+    harness.eq(
+        again.workflow["tasks"][0]["children"][0]["type"], "aggregation",
+        "reopening a migrated project is a no-op",
+    )
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

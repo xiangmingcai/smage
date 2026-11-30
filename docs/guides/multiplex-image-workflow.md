@@ -92,7 +92,7 @@ For compartments such as tumour, stroma or perivascular space, add a
    **Region in** / **Region out** tools.
 2. Press **Convert as channel** for each Region and tick **Downstream
    visible**.
-3. Use the converted 0/1 channel as an extra Feature Down rule (its mean is
+3. Use the converted 0/1 channel as an extra Aggregation rule (its mean is
    the fraction of an object inside the Region) or as a Figure layer.
 
 Add **Region Size** when the pixel area of a compartment per file is needed.
@@ -103,7 +103,7 @@ Add **Region Size** when the pixel area of a compartment per file is needed.
   <iframe src="https://www.youtube-nocookie.com/embed/RUqDa3ZN38o" title="Aggregate marker intensities per object" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
 </div>
 
-1. Add **Feature Down** and set **Feature channel** to the mask column.
+1. Add **Aggregation** and set **Feature channel** to the mask column.
 2. Add one rule per marker (for example `Mean` of `CD8`, `Median` of `PD1`).
 3. Check **Background ignore** so the background label is excluded.
 4. **Calculate** — one row per object, with one column per marker.
@@ -117,7 +117,7 @@ heatmaps.
   <iframe src="https://www.youtube-nocookie.com/embed/ruhREiNVGj8" title="Gate populations" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
 </div>
 
-After Feature Down, the table has one row per object. Add a **Gating** module
+After Aggregation, the table has one row per object. Add a **Gating** module
 to define cell types on marker intensities:
 
 1. Choose two marker columns for a scatter gate (or one for a histogram).
@@ -150,7 +150,7 @@ aggregation and export.
 - **Heatmap** for a clustered marker × population view.
 - **Figure** to compare marker intensities or cluster frequencies between
   samples.
-- **Feature Up** to map per-cluster values back to individual objects when a
+- **Map** to map per-cluster values back to individual objects when a
   spatial or per-cell plot is needed.
 
 Use **Subsample** above the clustering modules when a file has millions of
@@ -168,7 +168,7 @@ be reopened and reproduced.
 
 ## Notes
 
-- Keep channel names stable across files; Feature Down and Batch Align match
+- Keep channel names stable across files; Aggregation and Batch Align match
   columns by name.
 - On large images, calculations use the image pyramid and still take time;
   close unused module tabs to release cached data.

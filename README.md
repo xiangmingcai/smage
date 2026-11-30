@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.7.7`; modules and
+> **Status:** early development. The current release is `0.8.0`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,20 +17,20 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.7.7
+## What's new in 0.8.0
 
-- **Subset**: drag a row in the **Columns** list to set the order downstream
-  modules use. After **Save**, every channel dropdown, figure axis and export
-  column order follows it; columns created below the Subset follow the
-  arranged ones.
-- **Gating** no longer closes on Windows while a gate is in its active subset
-  view. A cyclic garbage collection could start while the mask-filtered
-  scatter was being built (or the gate tree saved), and finalising Qt objects
-  there aborted the process. Collections are now deferred out of those paths.
-- Marking a gate as **Per-file gate** keeps the view unchanged instead of
-  showing every gate until the next click.
-- Dense scatter plots draw faster and allocate far less (colours are
-  quantised to 256 levels instead of one brush per point).
+- **Feature Down** is now **Aggregation** and **Feature Up** is now **Map**
+  — in the workflow tree, the Add-module menu, module titles, docs and the
+  package. The icons are the same.
+- **Older projects upgrade on open**: the old task types and default module
+  names are renamed; your own module names, task ids, module folders and
+  saved outputs stay as they are. The upgrade is written back to the project
+  immediately.
+- **Map** matches files in either direction: a feature table and its event
+  file pair by name whether the table is the From or the To side, so
+  channels can be mapped onto events *and* event channels into a feature
+  table. Names pair at a separator (`cells` ↔ `cells_Mask`, never
+  `cells2`), and the closest name wins.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -50,7 +50,7 @@ see the data produced by the ones above them.
 | Regions | Region (image regions), Region (table) (regions in a two-column plane) |
 | Image analysis | Segmentation (Cellpose, StarDist, classical thresholding), Region (Signal Expansion) |
 | Analyse | Region Size (area per Region: pixels, events or coordinate area) |
-| Features | Feature Down (aggregate per class), Feature Up, Gate2Col |
+| Features | Aggregation (aggregate per class), Map, Gate2Col |
 | Computation | Cluster, Dimensionality Reduction, Data Clean |
 | Output | Figure, Heatmap, Export |
 
@@ -74,7 +74,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.7.7 was released. Use a **Python 3.11** environment
+were current when Smage 0.8.0 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

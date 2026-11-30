@@ -73,8 +73,8 @@ _PROJECT_CLOSE_HANDLERS = {
     "data_clean": _data_clean_page._dc_close,
     "dimred": _dimred_page._dimred_close,
     "export": _export_page._export_close,
-    "feature": _feature_page._feat_close,
-    "feature_up": _feature_up_page._fup_close,
+    "aggregation": _feature_page._feat_close,
+    "map": _feature_up_page._fup_close,
     "figure": _figure_page._figure_close,
     "gate2col": _gate2col_page._g2c_close,
     "gating": _gating_page._gating_close,
@@ -624,11 +624,11 @@ class ModuleHostMixin:
             _widgets_gate_editor_editor._gating_rebuild_settings(self._ctx, page)
         elif task_type == "segmentation":
             _segmentation_page._seg_refresh_files(self._ctx, page)
-        elif task_type == "feature":
+        elif task_type == "aggregation":
             _feature_page._feat_refresh_files(self._ctx, page)
         elif task_type == "gate2col":
             _gate2col_page._g2c_refresh_files(self._ctx, page)
-        elif task_type == "feature_up":
+        elif task_type == "map":
             _feature_up_page._fup_refresh_files(self._ctx, page)
         elif task_type == "subset":
             _subset_page._subset_refresh(self._ctx, page)
@@ -723,11 +723,11 @@ class ModuleHostMixin:
             page = _illumination_page._build_illumination_page(self._ctx, name, task_def, locked)
         elif task_type == "segmentation":
             page = _segmentation_page._build_segmentation_page(self._ctx, name, task_def, locked)
-        elif task_type == "feature":
+        elif task_type == "aggregation":
             page = _feature_page._build_feature_page(self._ctx, name, task_def, locked)
         elif task_type == "gate2col":
             page = _gate2col_page._build_gate2col_page(self._ctx, name, task_def, locked)
-        elif task_type == "feature_up":
+        elif task_type == "map":
             page = _feature_up_page._build_feature_up_page(self._ctx, name, task_def, locked)
         elif task_type == "subset":
             page = _subset_page._build_subset_page(self._ctx, name, task_def, locked)
@@ -891,7 +891,7 @@ class ModuleHostMixin:
                 _region_size_page._rs_cleanup(self._ctx, page)
         except Exception:  # noqa: BLE001 - teardown must never raise
             pass
-        # Calculate workers (Feature Down/Up, Gate2Col) poll through a timer;
+        # Calculate workers (Aggregation/Up, Gate2Col) poll through a timer;
         # stop it and ask the worker to stop before the widgets disappear.
         for prefix in ("_feat", "_fup", "_g2c"):
             timer = getattr(page, f"{prefix}_calc_timer", None)
@@ -904,7 +904,7 @@ class ModuleHostMixin:
             if hasattr(page, f"{prefix}_cancel"):
                 setattr(page, f"{prefix}_cancel", True)
             setattr(page, f"{prefix}_queue", None)
-        # Feature Down counts values in a background thread regardless of how
+        # Aggregation counts values in a background thread regardless of how
         # the page was opened.
         if hasattr(page, "_feat_ignore_requests"):
             try:

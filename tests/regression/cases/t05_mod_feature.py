@@ -27,7 +27,7 @@ def _open(case_id: str, ignore=None):
     project.save_columns(columns)
 
     task = harness.task_def(
-        "feature", task_id="f-1", name="Feature",
+        "aggregation", task_id="f-1", name="Feature",
         params={
             "feature": "group",
             "files": [str(parquet)],
@@ -44,7 +44,7 @@ def _open(case_id: str, ignore=None):
 
     window = harness.new_window()
     harness.open_project(window, project)
-    window._open_module("f-1", "feature", "Feature")
+    window._open_module("f-1", "aggregation", "Feature")
     harness.pump(350)
     return window, project, window.tabs.currentWidget(), str(parquet)
 

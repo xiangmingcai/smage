@@ -37,10 +37,10 @@ export action.
   and every label as vector shapes and editable text; **PNG** and **JPEG**
   are written at three times the screen resolution.
 - The heatmap reads the feature table produced by
-  [Feature Down](feature-down.md) (or any table with a class column).
+  [Aggregation](aggregation.md) (or any table with a class column).
 - Clustering is computed on the aggregated matrix, not on the event table, so
   it stays fast even for large experiments.
 
 ## Related
 
-[Feature Down](feature-down.md) · [Figure](figure.md) · [Export](export.md)
+[Aggregation](aggregation.md) · [Figure](figure.md) · [Export](export.md)

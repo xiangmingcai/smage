@@ -133,7 +133,7 @@ def feature_export() -> None:
 
     export = harness.task_def("export", task_id="e-1", name="Export")
     feature = harness.task_def(
-        "feature", task_id="f-1", name="Feature",
+        "aggregation", task_id="f-1", name="Feature",
         params={
             "feature": "group",
             "files": [str(parquet)],
@@ -151,7 +151,7 @@ def feature_export() -> None:
     harness.open_project(window, project)
     try:
         ctx = window._ctx
-        window._open_module("f-1", "feature", "Feature")
+        window._open_module("f-1", "aggregation", "Feature")
         harness.pump(350)
         page = window.tabs.currentWidget()
         feature_page._feat_calculate(ctx, page)
@@ -410,7 +410,7 @@ def rename_feature_export() -> None:
 
     export = harness.task_def("export", task_id="e-1", name="Export")
     feature = harness.task_def(
-        "feature", task_id="f-1", name="Feature",
+        "aggregation", task_id="f-1", name="Feature",
         params={
             "feature": "Cluster",
             "files": [str(parquet)],
@@ -435,7 +435,7 @@ def rename_feature_export() -> None:
     try:
         ctx = window._ctx
         harness.check("Cluster" in _data_columns._columns_for(ctx, str(parquet), "f-1"))
-        page = e2e.open_page(window, "f-1", "feature", "Feature")
+        page = e2e.open_page(window, "f-1", "aggregation", "Feature")
         feature_page._feat_calculate(ctx, page)
         _wait_calc(page, "_feat_running")
         record = page._feat_params["outputs"][str(parquet)]
@@ -466,7 +466,7 @@ def map_pipeline_feature() -> None:
     project.save_columns(columns)
 
     feature = harness.task_def(
-        "feature", task_id="f-1", name="Feature",
+        "aggregation", task_id="f-1", name="Feature",
         params={
             "feature": "group",
             "files": [parquet],
@@ -511,7 +511,7 @@ def map_pipeline_feature() -> None:
             [kind for kind, _stage in _data_columns._map_stages(ctx, "f-1")],
             ["compensation", "illumination"],
         )
-        page = e2e.open_page(window, "f-1", "feature", "Feature")
+        page = e2e.open_page(window, "f-1", "aggregation", "Feature")
         feature_page._feat_calculate(ctx, page)
         _wait_calc(page, "_feat_running")
         record = page._feat_params["outputs"][parquet]
@@ -544,7 +544,7 @@ def map_pipeline_feature() -> None:
               tags=("fast", "e2e"))
 def image_seg_feature_export() -> None:
     feature = harness.task_def(
-        "feature", task_id="f-1", name="Feature",
+        "aggregation", task_id="f-1", name="Feature",
         params={
             "feature": "Mask",
             "ignore_values": [0],
@@ -581,7 +581,7 @@ def image_seg_feature_export() -> None:
         feature_task.setdefault("params", {})["files"] = [parquet]
         window.project.save()
 
-        page = e2e.open_page(window, "f-1", "feature", "Feature")
+        page = e2e.open_page(window, "f-1", "aggregation", "Feature")
         with harness.patch_dialogs(feature_page,
                                    warning=QMessageBox.StandardButton.Ok,
                                    information=QMessageBox.StandardButton.Ok):
@@ -665,7 +665,7 @@ def project_roundtrip() -> None:
 
     export = harness.task_def("export", task_id="e-1", name="Export")
     feature = harness.task_def(
-        "feature", task_id="f-1", name="Feature",
+        "aggregation", task_id="f-1", name="Feature",
         params={
             "feature": "group", "files": [parquet],
             "rules": [{"method": "count", "name": "n"},
@@ -689,7 +689,7 @@ def project_roundtrip() -> None:
     window = e2e.open_window(project)
     try:
         ctx = window._ctx
-        page = e2e.open_page(window, "f-1", "feature", "Feature")
+        page = e2e.open_page(window, "f-1", "aggregation", "Feature")
         feature_page._feat_calculate(ctx, page)
         _wait_calc(page, "_feat_running")
         record = page._feat_params["outputs"][parquet]

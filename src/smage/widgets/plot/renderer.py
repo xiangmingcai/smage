@@ -568,7 +568,7 @@ def _image_filter_fraction_for_rect(mask_ent, manifest, rect, shape):
 
     Most image channels come from the normal pyramid path, which already
     returns a pooled mask fraction.  Unmixed, segmentation, Gate2Col,
-    Feature Up, dimension-reduction, cluster and data-clean rasters come from
+    Map, dimension-reduction, cluster and data-clean rasters come from
     their own saved pyramids, so they need the filter mask here — otherwise
     switching to such a channel silently draws the unfiltered image.
     """
@@ -810,7 +810,7 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
     )
     # Gate2Col 0/1 columns likewise come from their own image parquet.
     g2c_cols = ctx._gate2col_applied_columns(task_id, parquet_path) if task_id else {}
-    # Feature Up mapped columns likewise come from their own image parquet.
+    # Map mapped columns likewise come from their own image parquet.
     fup_cols = ctx._feature_up_applied_columns(task_id, parquet_path) if task_id else {}
     # Dimension Reduction columns likewise come from their own image parquet.
     dimred_cols = ctx._dimred_applied_columns(task_id, parquet_path) if task_id else {}
@@ -1051,7 +1051,7 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
                 hi = float(np.nanmax(chan))
         if frac is None and mask_ent is not None:
             # Channels rastered from another saved pyramid (Unmix,
-            # Segmentation, Gate2Col, Feature Up, DimRed, Cluster, Data
+            # Segmentation, Gate2Col, Map, DimRed, Cluster, Data
             # Clean) do not return a mask fraction; sample the filter here so
             # a channel switch cannot turn a filtered image into a full one.
             frac = _image_filter_fraction_for_rect(
@@ -1103,7 +1103,7 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
             norm = (chan.astype("float64") - lo) / (hi - lo)
         else:
             norm = np.zeros(chan.shape, dtype="float64")
-        # Pixels with no value (a Feature Up / Gate2Col mask outside its
+        # Pixels with no value (a Map / Gate2Col mask outside its
         # objects, for instance) must contribute nothing. Leaving NaN in
         # would poison the additive composite below and black out every
         # layer drawn before it — which is exactly what happened at deep

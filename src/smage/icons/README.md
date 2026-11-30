@@ -31,8 +31,8 @@ This folder is the copy the app loads (`_module_icon_dir()` checks it first).
 | segmentation.svg | Segmentation |
 | compensation.svg | Compensation |
 | illumination.svg | Illumination Correction |
-| feature.svg | Feature Down |
-| feature_up.svg | Feature Up |
+| aggregation.svg | Aggregation |
+| map.svg | Map |
 | gate2col.svg | Gate2Col |
 | subset.svg | Subset |
 | subsample.svg | Subsample |

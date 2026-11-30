@@ -138,7 +138,7 @@ def _region_table_applied_columns(ctx, task_id, parquet_path) -> dict:
         outputs = params.get("outputs") or {}
         rec = outputs.get(str(parquet_path))
         if not isinstance(rec, dict) or not rec.get("rel"):
-            # A downstream module may pass a Feature Down output path built
+            # A downstream module may pass a Aggregation output path built
             # directly from its saved relative name, while the Region module
             # recorded the canonical spelling decoded from its own store.
             # Compare path keys so a case (or short-name) difference on

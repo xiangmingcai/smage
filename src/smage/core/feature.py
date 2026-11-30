@@ -1,4 +1,4 @@
-"""Feature Down aggregation helpers.
+"""Aggregation aggregation helpers.
 
 No Qt and no project state: rules and a DataFrame go in, a DataFrame comes
 out.

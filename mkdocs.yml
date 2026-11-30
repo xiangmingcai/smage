@@ -56,9 +56,9 @@ nav:
       - Scale: modules/scale.md
       - Compensation: modules/compensation.md
       - Segmentation: modules/segmentation.md
-      - Feature Down: modules/feature-down.md
+      - Aggregation: modules/aggregation.md
       - Gating: modules/gating.md
-      - Feature Up: modules/feature-up.md
+      - Map: modules/map.md
       - Gate2Col: modules/gate2col.md
       - Calculation: modules/calculation.md
       - Region: modules/region.md

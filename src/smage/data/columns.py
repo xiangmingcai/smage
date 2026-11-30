@@ -445,7 +445,7 @@ def _column_data(ctx, task_id, parquet_path, names, extra_stages=None,
             values.update(ctx._unmix_column_values_many(
                 parquet_path, unmix_cols, wanted_unmix
             ))
-        # Feature Up mapped columns from upstream Feature Up modules.
+        # Map mapped columns from upstream Map modules.
         for name, rec in ctx._feature_up_applied_columns(
             task_id, parquet_path
         ).items():

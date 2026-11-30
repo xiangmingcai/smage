@@ -369,7 +369,7 @@ def _region_sample_for(region, parquet_path):
     """One Region's Sample for a file, tolerating different path spellings.
 
     A Sample key saved as ``project://`` is decoded with ``Path.resolve``,
-    while a downstream module may pass the path a Feature Down output record
+    while a downstream module may pass the path a Aggregation output record
     built directly from its saved relative name.  On Windows those two
     strings can differ in case, so fall back to a canonical comparison.
     """

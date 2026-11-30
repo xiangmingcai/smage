@@ -54,7 +54,7 @@ the saved state of the modules above them.
 
 Open a **Figure** or **Heatmap** module below the gate to visualise the
 result, [Export](../modules/export.md) it to CSV/parquet, or feed it into
-**Feature Down** to aggregate per class.
+**Aggregation** to aggregate per class.
 
 ## Next
 

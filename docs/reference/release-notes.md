@@ -3,6 +3,23 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.8.0 — 2026-11-30
+
+- **Feature Down** is renamed **Aggregation** and **Feature Up** is renamed
+  **Map** (task types `aggregation` / `map`). Projects saved with the old
+  types are upgraded when opened: the type and the default module name
+  change, while your own names, task ids, module folders and saved outputs
+  stay valid. The upgrade is written to `project.json` immediately.
+- **Map** matches files in either direction: a feature table and its event
+  file pair by name whether the table is the From or the To side, so
+  channels can be mapped onto events and event channels into a feature
+  table. Names pair at a separator (`cells` ↔ `cells_Mask`, not `cells2`),
+  and the closest name wins.
+- The Map From/To help text no longer calls the files "aggregated" or
+  "target", since either direction is valid.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.7.7 — 2026-11-30
 
 - **Subset** columns can be reordered by dragging a row in the **Columns**

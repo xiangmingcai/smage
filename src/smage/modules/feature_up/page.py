@@ -1,4 +1,4 @@
-"""Feature Up module: map aggregated per-class features onto cells."""
+"""Map module: map aggregated per-class features onto cells."""
 from __future__ import annotations
 
 from PySide6.QtCore import QTimer, Qt
@@ -52,7 +52,7 @@ def _fup_matched_from(ctx, params, to_path):
 
 
 def _build_feature_up_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
-    """Build the Feature Up page: files/keys (1) | match (2) | features (2) | log."""
+    """Build the Map page: files/keys (1) | match (2) | features (2) | log."""
     page = QWidget()
     layout = QVBoxLayout(page)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -178,7 +178,7 @@ def _fup_files_panel(ctx, page) -> QWidget:
     lay.setSpacing(6)
 
     lay.addWidget(QLabel("<b>From Files</b>"))
-    hint_from = QLabel("The new (aggregated) files whose channels are mapped across.")
+    hint_from = QLabel("The files whose channels are mapped across.")
     hint_from.setWordWrap(True)
     hint_from.setStyleSheet("color: #6b7785;")
     lay.addWidget(hint_from)
@@ -195,7 +195,7 @@ def _fup_files_panel(ctx, page) -> QWidget:
     page._fup_from_box = from_box
 
     lay.addWidget(QLabel("<b>To Files</b>"))
-    hint_to = QLabel("The old (target) files that will receive the new channels.")
+    hint_to = QLabel("The files that receive the mapped channels.")
     hint_to.setWordWrap(True)
     hint_to.setStyleSheet("color: #6b7785;")
     lay.addWidget(hint_to)
@@ -519,27 +519,53 @@ def _fup_display_core(ctx, path, task_id) -> str:
     return name
 
 
+def _fup_name_match(from_core: str, to_core: str) -> int:
+    """Length of the shared name when one extends the other, else 0.
+
+    The names pair at a separator boundary: ``cells`` pairs with
+    ``cells_Mask`` (a feature table built from the image) and with
+    ``cells.ome.tiff`` once its extension is dropped, but ``cells`` does not
+    pair with an unrelated ``cells2``.
+    """
+    if not from_core or not to_core:
+        return 0
+    short, long = (
+        (from_core, to_core) if len(from_core) <= len(to_core)
+        else (to_core, from_core)
+    )
+    if not long.startswith(short):
+        return 0
+    if len(short) == len(long):
+        return len(short)
+    return len(short) if long[len(short)] in "_-. " else 0
+
+
 def _fup_default_to(ctx, page, from_path):
-    """Default pairing: the To file whose display name is the longest prefix.
+    """Default pairing: the To file sharing the longest name prefix with it.
 
     Imported files are stored as ``data/<hash>.parquet``, so the stored file
     stem says nothing about the sample. Match on the user-visible names
-    instead (``cells.tif`` for a To file, ``cells_Mask`` for a From file).
+    instead, in either direction: ``cells_Mask`` (a feature table) pairs with
+    the image ``cells.tif`` whether the table is the From side (mapping
+    values back to events) or the To side (mapping an event file's values
+    into a feature table). The closest name wins, so ``raw_sample`` prefers
+    ``raw_sample_Mask`` over a shorter, unrelated prefix.
     """
     from_core = _fup_display_core(ctx, from_path, page._fup_task_id)
     best = None
-    best_len = -1
+    best_key = None
     for to_path in page._fup_params.get("to_files") or []:
         if str(to_path) == str(from_path):
             continue
         to_core = _fup_display_core(ctx, to_path, page._fup_task_id)
-        if (
-            to_core
-            and from_core.startswith(to_core)
-            and len(to_core) > best_len
-        ):
-            best = to_path
-            best_len = len(to_core)
+        score = _fup_name_match(from_core, to_core)
+        if not score:
+            continue
+        # Longest shared name first, then the closest name (the shortest
+        # extension), then the name itself for a stable choice.
+        key = (-score, len(to_core), to_core)
+        if best_key is None or key < best_key:
+            best, best_key = to_path, key
     return best
 
 
@@ -580,7 +606,9 @@ def _fup_match(ctx, page) -> None:
         )
     else:
         message = (
-            "No From file name starts with a To file name.\n\n"
+            "No From file name matches a To file name.\n\n"
+            "Names pair when one is the other plus a suffix at a separator "
+            "(for example cells and cells_Mask), in either direction. "
             "Choose the To file for each row in the Match table, or rename "
             "the files so the matching names share a prefix."
         )
@@ -944,7 +972,7 @@ def _fup_poll(ctx, page) -> None:
         if status is not None:
             status.setText("Calculation failed")
         _fup_log(ctx, page, f"✗ {error}")
-        ctx.statusBar().showMessage("Feature Up calculation failed")
+        ctx.statusBar().showMessage("Map calculation failed")
         return
 
     params = page._fup_params
@@ -1108,14 +1136,14 @@ def _fup_save_now(ctx, page) -> None:
     page._fup_dirty = False
     _fup_update_save_btn(ctx, page)
     _fup_log(ctx, page, "Settings saved")
-    ctx.statusBar().showMessage("Feature Up settings saved")
+    ctx.statusBar().showMessage("Map settings saved")
     ctx._module_saved(page)
 
 
 def _fup_close(ctx, page) -> None:
     if getattr(page, "_fup_running", False):
         reply = QMessageBox.question(
-            ctx.host, "Close Feature Up",
+            ctx.host, "Close Map",
             "A calculation is still running.\nStop it and close the module?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
@@ -1126,7 +1154,7 @@ def _fup_close(ctx, page) -> None:
         return
     if getattr(page, "_fup_dirty", False):
         reply = QMessageBox.question(
-            ctx.host, "Close Feature Up",
+            ctx.host, "Close Map",
             "There are unsaved changes.\nClose without saving? "
             "Unsaved changes will be lost.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
