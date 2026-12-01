@@ -52,10 +52,13 @@ only changes how values are displayed):
 
 ### Add
 
-A weighted sum of one or more channels: `Σ weight × channel`. The weight is 1
-by default, may be negative or zero, and the same channel may appear more
-than once. Terms can be added and removed (the delete button is disabled when
-only one term remains).
+A weighted sum of one or more channels plus an optional constant:
+`Σ weight × channel + constant`. The weight is 1 by default, may be negative
+or zero, and the same channel may appear more than once. Terms can be added
+and removed (the delete button is disabled when only one term remains).
+
+**Constant** is added once to the sum, defaults to 0, and may be negative —
+for example a background offset that is subtracted from every value.
 
 ### Contrast
 

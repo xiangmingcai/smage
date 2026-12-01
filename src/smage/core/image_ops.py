@@ -4,6 +4,60 @@ No Qt: these operate on numpy arrays only.
 """
 from __future__ import annotations
 
+import math
+
+
+# A view whose pixel spacing is finer than the finest pyramid level has to
+# read raw pixels.  Raw pixels cost one parquet row per image pixel inside
+# the view (each channel reads the whole view), so a full-frame view of a
+# large image on a wide plot would read the entire file for every channel.
+# Above this many visible pixels the finest level is upscaled instead: the
+# image is at most one level block soft, and the read stays bounded.
+_RAW_MAX_PIXELS = 4_000_000
+
+
+def _image_pixels_in_bbox(bbox) -> float:
+    """Pixels covered by a view bbox (image coordinates are pixels)."""
+    x0, x1, y0, y1 = (float(value) for value in bbox)
+    width = max(0.0, math.ceil(x1) - math.floor(x0))
+    height = max(0.0, math.ceil(y1) - math.floor(y0))
+    return width * height
+
+
+def _image_uses_raw(bbox, spacing, levels, max_pixels=None) -> bool:
+    """Whether a view should read raw pixels instead of a pyramid level.
+
+    A view finer than the finest level needs raw pixels, unless the view
+    covers more than `max_pixels` pixels: then reading them would mean a
+    whole-file scan per channel, so the finest level is upscaled instead.
+    Interactive views pass a cap; exports and other modules pass None and
+    keep the exact pixels.  ``levels`` must be ordered finest first.
+    """
+    if not levels:
+        return True
+    block = int(levels[0].get("block", 1) or 1)
+    if block <= 1 or float(spacing) >= float(block):
+        return False
+    if max_pixels is not None and _image_pixels_in_bbox(bbox) > float(max_pixels):
+        return False
+    return True
+
+
+def _image_level_for_view(spacing, levels):
+    """The pyramid level to draw for a view with pixel `spacing`.
+
+    Picks the first level whose block is at least `spacing`; when the view
+    is finer than every level (a zoom past the pyramid's finest block) the
+    finest level is used and upscaled by the drawer.
+    """
+    finest = levels[0]
+    if float(spacing) < float(finest.get("block", 1) or 1):
+        return finest
+    for info in levels:
+        if float(info.get("block", 1) or 1) >= float(spacing):
+            return info
+    return levels[-1]
+
 
 def _otsu_from_hist(hist, edges, vmin) -> float:
     """Otsu threshold from a 256-bin histogram (shared by both variants)."""

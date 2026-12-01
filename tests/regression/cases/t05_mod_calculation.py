@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import harness  # noqa: E402
@@ -109,6 +109,54 @@ def core_rows() -> None:
     reverse = _curve_lut([[0.0, 1.0], [1.0, 0.0]])
     harness.check(abs(float(reverse[0]) - 1.0) < 1e-6)
     harness.check(abs(float(reverse[-1])) < 1e-6)
+
+
+@harness.case("calc.add_constant", "L3", "calculation", tags=("fast",))
+def add_constant_values() -> None:
+    """An Add row adds its constant once, after the weighted sum."""
+    rows = [
+        {
+            "id": "r1", "type": "add", "files": ["f"], "output": "sum",
+            "visible": True,
+            "terms": [
+                {"weight": 2.0, "source": {"column": "a"}},
+                {"weight": -1.0, "source": {"column": "b"}},
+            ],
+            "constant": 2.5,
+        },
+        {
+            "id": "r2", "type": "add", "files": ["f"], "output": "offset",
+            "visible": True,
+            "terms": [{"weight": 0.0, "source": {"column": "a"}}],
+            "constant": -4.0,
+        },
+        {
+            "id": "r3", "type": "add", "files": ["f"], "output": "plain",
+            "visible": True,
+            "terms": [{"weight": 1.0, "source": {"column": "a"}}],
+        },
+    ]
+    stage = _calculation_stage({"rows": rows})
+    harness.check(stage is not None)
+    values = {"a": np.array([1.0, 2.0]), "b": np.array([0.5, 1.0])}
+    _apply_calculation(stage, values, "f")
+    harness.check(np.allclose(values["sum"], [4.0, 5.5]))
+    harness.check(np.allclose(values["offset"], [-4.0, -4.0]))
+    harness.check(
+        np.allclose(values["plain"], [1.0, 2.0]),
+        "a missing constant defaults to zero",
+    )
+
+    # The constant is part of the stage identity (caches must refresh).
+    original = _calculation_stage({"rows": [rows[0]]})
+    changed = _calculation_stage({"rows": [{**rows[0], "constant": 3.0}]})
+    harness.check(changed["signature"] != original["signature"])
+
+    # A non-numeric saved constant falls back to zero.
+    garbage = _calculation_stage({"rows": [{**rows[0], "constant": "x"}]})
+    values = {"a": np.array([1.0]), "b": np.array([1.0])}
+    _apply_calculation(garbage, values, "f")
+    harness.check(np.allclose(values["sum"], [1.0]))
 
 
 @harness.case("calc.pipeline", "L3", "calculation", tags=("fast",))
@@ -272,6 +320,180 @@ def page_flow() -> None:
         harness.eq(saved["params"]["rows"][0]["output"], "channel_1")
         columns = _data_columns._columns_for(ctx, parquet, "fig-1")
         harness.check("channel_1" in columns)
+    finally:
+        _close(window)
+
+
+@harness.case("calc.page.add_constant", "L4", "calculation", tags=("fast",))
+def page_add_constant() -> None:
+    """The Add editor exposes the constant and it is saved with the module."""
+    rows = [{
+        "id": "r1", "type": "clip", "files": [], "output": "channel_1",
+        "visible": True, "source": {"column": "FL1-A"},
+        "min": 40.0, "max": 100.0,
+    }]
+    project, parquet = _project_with_calculation("calc_page_constant", [])
+    rows[0]["files"] = [parquet]
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["rows"] = rows
+    project.save()
+
+    window = _open(project)
+    try:
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        ctx = window._ctx
+        row = page._calc_rows[0]
+        # Make the row an Add with one weighted channel.
+        row["type"] = "add"
+        row["terms"] = [{"weight": 2.0, "source": {"column": "FL1-A"}}]
+        row["constant"] = 0.0
+        _calc_page._calc_rebuild_rows(ctx, page, select_id="r1")
+        harness.pump(200)
+        editor = page._calc_row_widgets["r1"]._calc_editor
+        spin = getattr(editor, "_calc_constant", None)
+        harness.check(spin is not None, "the Add editor has a Constant field")
+        harness.check(abs(spin.value()) < 1e-9, "the constant defaults to zero")
+
+        spin.setValue(2.5)
+        harness.pump(150)
+        harness.eq(row["constant"], 2.5)
+        harness.check(page._calc_dirty, "editing the constant marks the page")
+
+        with harness.patch_dialogs(
+            _calc_page, warning=QMessageBox.StandardButton.Ok
+        ):
+            _calc_page._calc_save_now(ctx, page)
+        harness.check(not page._calc_dirty)
+        saved = window.project.workflow["tasks"][0]["children"][0]
+        harness.eq(saved["params"]["rows"][0]["constant"], 2.5)
+
+        _calc_page._calc_close(ctx, page)
+        harness.pump(100)
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        editor = page._calc_row_widgets["r1"]._calc_editor
+        harness.check(
+            abs(editor._calc_constant.value() - 2.5) < 1e-9,
+            "the saved constant is shown again",
+        )
+    finally:
+        _close(window)
+
+
+@harness.case("calc.page.close_prompt", "L4", "calculation", tags=("fast",))
+def page_close_prompt() -> None:
+    """Close prompts only for real edits, and the prompt has a widget parent."""
+    rows = [{
+        "id": "r1", "type": "clip", "files": [], "output": "channel_1",
+        "visible": True, "source": {"column": "FL1-A"},
+        "min": None, "max": None, "auto_range": True,
+    }]
+    project, parquet = _project_with_calculation("calc_close_prompt", [])
+    rows[0]["files"] = [parquet]
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["rows"] = rows
+    project.save()
+
+    class SpyBox:
+        StandardButton = QMessageBox.StandardButton
+        calls = []
+        answer = QMessageBox.StandardButton.No
+
+        @classmethod
+        def question(cls, parent, *_args, **_kwargs):
+            cls.calls.append(parent)
+            return cls.answer
+
+        @classmethod
+        def warning(cls, *_args, **_kwargs):
+            return QMessageBox.StandardButton.Ok
+
+        @classmethod
+        def information(cls, *_args, **_kwargs):
+            return QMessageBox.StandardButton.Ok
+
+    original_box = _calc_page.QMessageBox
+    window = _open(project)
+    try:
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        ctx = window._ctx
+        harness.wait_for(
+            lambda: page._calc_rows[0].get("min") is not None,
+            timeout=15, message="the data range",
+        )
+        harness.pump(300)
+        # Save the filled auto range, then reopen: recomputing it must not
+        # mark the module as modified.
+        with harness.patch_dialogs(
+            _calc_page, warning=QMessageBox.StandardButton.Ok
+        ):
+            _calc_page._calc_save_now(ctx, page)
+        _calc_page._calc_close(ctx, page)
+        harness.pump(100)
+
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(1500)
+        page = window.tabs.currentWidget()
+        harness.check(
+            not page._calc_dirty,
+            "opening a saved module is not a modification",
+        )
+        harness.check(
+            not page._calc_save_btn.isEnabled(),
+            "nothing to save after opening",
+        )
+
+        _calc_page.QMessageBox = SpyBox
+        try:
+            SpyBox.calls.clear()
+            _calc_page._calc_close(ctx, page)
+            harness.pump(100)
+            harness.eq(
+                SpyBox.calls, [], "a clean module closes without a prompt"
+            )
+            harness.check(window.tabs.indexOf(page) < 0, "the page is closed")
+
+            # Reopen, edit, and cancel the discard prompt.
+            window._open_module("calc-1", "calculation", "Calculation")
+            harness.pump(400)
+            page = window.tabs.currentWidget()
+            page._calc_rows[0]["output"] = "renamed"
+            _calc_page._calc_mark_dirty(ctx, page)
+            SpyBox.answer = QMessageBox.StandardButton.No
+            SpyBox.calls.clear()
+            _calc_page._calc_close(ctx, page)
+            harness.pump(100)
+            harness.check(
+                window.tabs.indexOf(page) >= 0, "No keeps the page open"
+            )
+            harness.eq(len(SpyBox.calls), 1, "the discard prompt is shown")
+            harness.check(
+                isinstance(SpyBox.calls[0], QWidget),
+                "the prompt is parented to a widget, not the context object",
+            )
+            harness.check(
+                SpyBox.calls[0] is ctx.host,
+                "the prompt is parented to the main window",
+            )
+
+            SpyBox.answer = QMessageBox.StandardButton.Yes
+            _calc_page._calc_close(ctx, page)
+            harness.pump(100)
+            harness.check(
+                window.tabs.indexOf(page) < 0, "Yes discards and closes"
+            )
+            saved = window.project.workflow["tasks"][0]["children"][0]
+            harness.eq(
+                saved["params"]["rows"][0]["output"], "channel_1",
+                "the discarded edit does not reach the saved params",
+            )
+        finally:
+            _calc_page.QMessageBox = original_box
     finally:
         _close(window)
 

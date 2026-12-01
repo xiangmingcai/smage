@@ -4,6 +4,7 @@ Qt-free: they communicate through queues and are polled by timers.
 """
 from __future__ import annotations
 
+import collections
 import queue
 import threading
 import time
@@ -948,3 +949,153 @@ class _ImageFilterWorker:
         return (key, {"mask_2d": mask_2d, "levels": levels})
 
 
+class _FigureRasterWorker:
+    """Background worker that rasterises Image plot channels.
+
+    The caller resolves everything context-dependent (the image manifest,
+    the filter mask and the map stages) on the UI thread; this thread only
+    reads files and computes, so it never touches context caches or Qt
+    objects.  Pyramid levels are memory-mapped, so a crop reads only the
+    part of the file the view needs and cached levels cost no RAM.
+
+    Requests that have not started can be dropped (`drop_queued`): when a
+    plot is re-rendered for a new zoom level, its superseded requests must
+    not queue up a backlog of expensive reads.
+    """
+
+    def __init__(self, max_levels: int = 8):
+        self._cond = threading.Condition()
+        self._jobs = collections.deque()
+        self._res_q = queue.Queue()
+        self._stop = threading.Event()
+        self._levels = collections.OrderedDict()
+        self._manifests = {}
+        self._max_levels = max(1, int(max_levels))
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def request(self, key, job) -> None:
+        with self._cond:
+            self._jobs.append((key, job))
+            self._cond.notify()
+
+    def drop_queued(self, key) -> bool:
+        """Remove a request that has not started yet."""
+        with self._cond:
+            for index, (queued_key, _job) in enumerate(self._jobs):
+                if queued_key == key:
+                    del self._jobs[index]
+                    return True
+        return False
+
+    def poll(self) -> list:
+        """Return finished ``(key, result, error)`` entries."""
+        out = []
+        while True:
+            try:
+                out.append(self._res_q.get_nowait())
+            except queue.Empty:
+                return out
+
+    def stop(self) -> None:
+        self._stop.set()
+        with self._cond:
+            self._cond.notify_all()
+
+    def _take(self):
+        with self._cond:
+            while not self._jobs and not self._stop.is_set():
+                self._cond.wait(0.2)
+            if not self._jobs:
+                return None
+            return self._jobs.popleft()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            item = self._take()
+            if item is None:
+                return
+            key, job = item
+            try:
+                from smage.core.gc_guard import _defer_gc
+
+                with _defer_gc():
+                    result = self._compute(*job)
+            except Exception as exc:  # noqa: BLE001
+                self._res_q.put((key, None, f"Could not load the image: {exc}"))
+                continue
+            self._res_q.put((key, result, None))
+
+    def _compute(self, parquet_path, manifest, bbox, spacing, channel,
+                 mask_ent, stages, force_raw):
+        import numpy as np
+
+        from smage.widgets.image_raster import _image_raster
+
+        from smage.core.image_ops import _RAW_MAX_PIXELS
+
+        path = str(parquet_path)
+        # The raster picker maps a pyramid block to its stored file via this
+        # manifest; keep the newest one per path for `_image_level_2d`.
+        self._manifests[path] = manifest
+        chan, rect, frac = _image_raster(
+            self, path, manifest, bbox, float(spacing), channel,
+            mask_ent=mask_ent, stages=stages, force_raw=bool(force_raw),
+            # Interactive views never read a whole large file raw; the
+            # finest pyramid level is upscaled instead.  Exports (which do
+            # not use this worker) keep the exact pixels.
+            raw_cap=_RAW_MAX_PIXELS,
+        )
+        if chan is None:
+            return (None, None, None)
+        # Detach from the memory-mapped level (and from any shared array) so
+        # the result is an ordinary array safe to cache on the UI side.
+        chan = np.array(chan, copy=True)
+        if frac is not None:
+            frac = np.array(frac, copy=True)
+        rect_out = None
+        if rect is not None:
+            rect_out = (
+                float(rect.x()), float(rect.y()),
+                float(rect.width()), float(rect.height()),
+            )
+        return (chan, rect_out, frac)
+
+    def _image_level_2d(self, parquet_path, block):
+        """Memory-mapped pyramid level, used by the shared raster code."""
+        import numpy as np
+
+        path = str(parquet_path)
+        key = (path, int(block))
+        cached = self._levels.get(key)
+        if cached is not None:
+            self._levels.move_to_end(key)
+            return cached
+        manifest = self._manifests.get(path) or {}
+        info = next(
+            (
+                item for item in manifest.get("levels", [])
+                if int(item.get("block", -1)) == int(block)
+            ),
+            None,
+        )
+        if info is None:
+            return None
+        try:
+            from smage.data.image_index import _image_index_dir
+
+            arr = np.load(
+                _image_index_dir(path) / info["file"], mmap_mode="r"
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        self._levels[key] = arr
+        while len(self._levels) > self._max_levels:
+            self._levels.popitem(last=False)
+        return arr
+
+    def _image_raster_raw(self, parquet_path, *args, **kwargs):
+        """Raw-pixel read for deep zoom, used by the shared raster code."""
+        from smage.widgets.image_raster import _image_raster_raw
+
+        return _image_raster_raw(self, parquet_path, *args, **kwargs)

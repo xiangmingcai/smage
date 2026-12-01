@@ -13,6 +13,7 @@ from smage.core.gates import (
     _compute_gate_filter_mask,
     _gate_needed_columns,
 )
+from smage.core.image_ops import _image_uses_raw
 from smage.core.sampling import (
     _stable_sample_selection,
     _subsample_allocate,
@@ -547,12 +548,15 @@ def _subsample_visible_count(ctx, task_id, parquet_path) -> int:
     return int(len(index))
 
 
-def _subsample_cover_crop(ctx, task_id, parquet_path, manifest, bbox, spacing):
+def _subsample_cover_crop(ctx, task_id, parquet_path, manifest, bbox, spacing,
+                          raw_cap=None):
     """Sampled-pixel visibility over the visible bbox, shaped like the raster.
 
     The image renderer draws either a pyramid level (coarse/medium zoom) or
     raw pixels (deep zoom); each needs its own crop rule, otherwise the
     mask would silently drop out once the view switches to raw pixels.
+    `raw_cap` must match the channel raster's cap so both crops share a
+    shape (an interactive full-frame view upscales the finest level).
     """
     import math
     import numpy as np
@@ -561,9 +565,9 @@ def _subsample_cover_crop(ctx, task_id, parquet_path, manifest, bbox, spacing):
     if ent is None:
         return None
     levels = manifest.get("levels", [])
-    raw = (not levels) or (
-        spacing < levels[0]["block"] and levels[0]["block"] > 1
-    )
+    # Same raw/level decision as the channel raster, so the cover crop and
+    # the image it masks always share a shape.
+    raw = _image_uses_raw(bbox, spacing, levels, raw_cap)
     if not raw:
         cover, _rect = ctx._image_mask_crop(manifest, bbox, spacing, ent)
         return cover

@@ -1285,7 +1285,7 @@ def _copy_parameters(ctx) -> None:
     _flash_button(ctx, ctx.copy_params_btn)
     entry = ctx._current_entry
     if entry is None or not entry.get("parameters"):
-        QMessageBox.information(ctx, "Copy", "No parameters to copy. Peek a file first.")
+        QMessageBox.information(ctx.host, "Copy", "No parameters to copy. Peek a file first.")
         return
     lines = ["Original name\tExtract\tImported name"]
     for p in entry["parameters"]:
@@ -1299,12 +1299,12 @@ def _paste_parameters(ctx) -> None:
     _flash_button(ctx, ctx.paste_params_btn)
     entry = ctx._current_entry
     if entry is None or not entry.get("parameters"):
-        QMessageBox.information(ctx, "Paste", "No parameters to paste into. Peek a file first.")
+        QMessageBox.information(ctx.host, "Paste", "No parameters to paste into. Peek a file first.")
         return
 
     text = QApplication.clipboard().text().strip()
     if not text:
-        QMessageBox.warning(ctx, "Paste", "Clipboard is empty.")
+        QMessageBox.warning(ctx.host, "Paste", "Clipboard is empty.")
         return
 
     rows = []
@@ -1343,7 +1343,7 @@ def _paste_parameters(ctx) -> None:
 
     by_name = {r[0].strip(): r for r in rows}
     if len(by_name) != len(rows):
-        QMessageBox.warning(ctx, "Paste", "Duplicate original names in pasted data.")
+        QMessageBox.warning(ctx.host, "Paste", "Duplicate original names in pasted data.")
         return
 
     pasted_names = set(by_name)
@@ -1356,7 +1356,7 @@ def _paste_parameters(ctx) -> None:
             message += f"\nMissing from paste: {', '.join(missing)}"
         if extra:
             message += f"\nUnexpected in paste: {', '.join(extra)}"
-        QMessageBox.warning(ctx, "Paste", message)
+        QMessageBox.warning(ctx.host, "Paste", message)
         return
 
     for p in params:
@@ -1385,7 +1385,7 @@ def _apply_to_files(ctx) -> None:
     _flash_button(ctx, ctx.apply_params_btn)
     entry = ctx._current_entry
     if entry is None or not entry.get("parameters"):
-        QMessageBox.information(ctx, "Apply to", "No parameters to apply. Peek a file first.")
+        QMessageBox.information(ctx.host, "Apply to", "No parameters to apply. Peek a file first.")
         return
 
     candidates = _find_same_parameter_files(ctx, entry)
@@ -1520,11 +1520,11 @@ def _apply_sampling_to_files(ctx) -> None:
     _flash_button(ctx, ctx.sample_apply_btn)
     entry = ctx._current_entry
     if entry is None:
-        QMessageBox.information(ctx, "Apply to", "No file selected.")
+        QMessageBox.information(ctx.host, "Apply to", "No file selected.")
         return
     if (entry.get("dimensions") or {}).get("kind") == "image":
         QMessageBox.information(
-            ctx, "Apply to",
+            ctx.host, "Apply to",
             "Image files are reduced with Resize, not by sampling.",
         )
         return
@@ -1538,7 +1538,7 @@ def _apply_sampling_to_files(ctx) -> None:
         and (other.get("dimensions") or {}).get("kind") != "image"
     ]
     if not candidates:
-        QMessageBox.information(ctx, "Apply to", "No other files to apply to.")
+        QMessageBox.information(ctx.host, "Apply to", "No other files to apply to.")
         return
 
     selected = _show_apply_dialog(ctx, candidates)

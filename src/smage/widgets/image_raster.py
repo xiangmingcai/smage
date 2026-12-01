@@ -5,6 +5,9 @@ import math
 
 from PySide6.QtCore import QRectF
 
+from smage.core.image_ops import (
+    _image_level_for_view, _image_uses_raw,
+)
 from smage.core.pipeline import (
     _evaluate_stages, _pipeline_dependencies,
 )
@@ -169,7 +172,8 @@ def _image_cells(rect, shape):
 
 def _image_raster(ctx, parquet_path, manifest, bbox, spacing, channel,
                   mask_ent=None, stages=None, force_raw=False,
-                  extra_columns=(), want_coords=(), coords_out=None):
+                  extra_columns=(), want_coords=(), coords_out=None,
+                  raw_cap=None):
     """Return (channel_2d_array, data_rect, mask_fraction) for the visible bbox.
 
     `stages` evaluates the ordered map pipeline (Scale / Compensation /
@@ -182,6 +186,11 @@ def _image_raster(ctx, parquet_path, manifest, bbox, spacing, channel,
     later position-dependent stage needs) to the extraction, and
     `want_coords`/`coords_out` return those coordinates on the same grid as
     the channel.
+
+    `raw_cap` bounds how many image pixels a raw (pre-pyramid) read may
+    cover: interactive views pass a cap so a full-frame view of a large
+    image never scans the whole file per channel, while exports leave it
+    None and keep the exact pixels.
     """
     import numpy as np
     extra = tuple(extra_columns or ())
@@ -204,18 +213,12 @@ def _image_raster(ctx, parquet_path, manifest, bbox, spacing, channel,
                 spacing=spacing, want_coords=want_coords, coords_out=coords,
             )
         levels = manifest.get("levels", [])
-        if not levels or (
-            spacing < levels[0]["block"] and levels[0]["block"] > 1
-        ):
+        if _image_uses_raw(bbox, spacing, levels, raw_cap):
             return ctx._image_raster_raw(
                 parquet_path, manifest, bbox, channel, mask_ent, stages,
                 spacing=spacing, want_coords=want_coords, coords_out=coords,
             )
-        chosen = levels[-1]
-        for info in levels:
-            if info["block"] >= spacing:
-                chosen = info
-                break
+        chosen = _image_level_for_view(spacing, levels)
         arr = ctx._image_level_2d(parquet_path, chosen["block"])
         if arr is None:
             return None, None, None
@@ -266,16 +269,12 @@ def _image_raster(ctx, parquet_path, manifest, bbox, spacing, channel,
     levels = manifest.get("levels", [])
     if not levels:
         return None, None, None
-    if spacing < levels[0]["block"] and levels[0]["block"] > 1:
+    if _image_uses_raw(bbox, spacing, levels, raw_cap):
         return ctx._image_raster_raw(
             parquet_path, manifest, bbox, channel, mask_ent, None,
             spacing=spacing, want_coords=want_coords, coords_out=coords,
         )
-    chosen = levels[-1]
-    for info in levels:
-        if info["block"] >= spacing:
-            chosen = info
-            break
+    chosen = _image_level_for_view(spacing, levels)
     arr = ctx._image_level_2d(parquet_path, chosen["block"])
     if arr is None:
         return None, None, None
@@ -311,11 +310,10 @@ def _image_mask_crop(ctx, manifest, bbox, spacing, mask_ent):
     x0, x1, y0, y1 = bbox
     xmin = manifest["xmin"]
     ymin = manifest["ymin"]
-    chosen = levels[-1]
-    for info in levels:
-        if info["block"] >= spacing:
-            chosen = info
-            break
+    # Match the raster's level choice (the finest level is upscaled when the
+    # view is finer than the pyramid), otherwise the mask shape would not
+    # line up with the channel and the filter would silently drop out.
+    chosen = _image_level_for_view(spacing, levels)
     frac_level = mask_ent.get("levels", {}).get(chosen["block"])
     if frac_level is None:
         return None, None

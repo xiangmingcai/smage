@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.9.0`; modules and
+> **Status:** early development. The current release is `0.9.1`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,16 +17,18 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.9.0
+## What's new in 0.9.1
 
-- **Figure** image plots can save a whole batch: right-click an image plot →
-  **Save batch…** writes one full-image PDF per data file, with the plot's
-  channels, Min/Max, filter and display settings. Choose the samples, a
-  resolution and an empty folder; pause and continue a long run.
-- **Figure** has its own **Log** below the plot settings, saved with the
-  module; batch progress is written there file by file.
-- **Origin** now matches the image's real width/height ratio.
-- **Region**: **Add New Region** responds immediately in large projects.
+- **Figure** image plots load in the background: the module opens
+  immediately, the picture appears when its channels are ready, and zooming
+  or panning never blocks the window. Large files no longer scan the whole
+  file for a full-frame view.
+- **Calculation** **Add** rows take an optional **Constant**:
+  `Σ weight × channel + constant` (default 0, may be negative).
+- **Calculation** **Close** now works without saving first: the
+  unsaved-changes prompt was silently swallowed by a dialog-parent error.
+  The same error in the Data Import Copy / Paste / Apply-to messages is
+  fixed, and opening a saved module no longer marks it as modified.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -70,7 +72,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.9.0 was released. Use a **Python 3.11** environment
+were current when Smage 0.9.1 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

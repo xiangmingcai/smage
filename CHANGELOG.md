@@ -4,6 +4,44 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.9.1] — 2026-12-02
+
+### Added
+
+- **Calculation** rows of type **Add** take an optional **Constant**, added
+  once to the weighted sum: `Σ weight × channel + constant`. It defaults to
+  0 and may be negative (for example a background offset to subtract).
+
+### Changed
+
+- **Figure** image plots load their layers on a background worker: the
+  module opens immediately, the picture appears once all of its channels are
+  ready, and zooming or panning keeps the previous image on screen until the
+  new view is read.
+- Interactive image views no longer read a whole large file per channel: a
+  view finer than the finest pyramid level upscales that level instead of
+  reading raw pixels once it covers more than 4 MP. Exports and the Save
+  batch still use the exact pixels.
+- The per-page image cache keeps every crop the current view needs, so an
+  image with many channels always finishes drawing instead of re-reading
+  forever.
+
+### Fixed
+
+- **Figure** no longer stalls after opening a large image (for example when
+  clicking the file dropdown): a load redraws the image once instead of
+  after every channel, and an unchanged colour legend is not rebuilt (which
+  had re-triggered the image refresh in a loop).
+- **Figure** no longer reads a whole channel on the UI thread for the
+  settings histogram when the channel cannot be sampled (segmentation or
+  Region masks); the panel says the histogram is unavailable instead.
+- **Calculation**: **Close** works without saving first. Its dialogs were
+  parented to the context object instead of a widget, so the unsaved-changes
+  prompt raised and was silently swallowed. The same bug in the Data Import
+  Copy / Paste / Apply-to messages is fixed too.
+- **Calculation**: opening a saved module no longer marks it as modified
+  when the recomputed automatic range equals the saved one.
+
 ## [0.9.0] — 2026-12-01
 
 ### Added

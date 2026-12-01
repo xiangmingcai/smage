@@ -101,8 +101,10 @@ from smage.widgets.plot_axes import (
     _scatter_brush,
 )
 from smage.widgets.resources import _lock_pixmap
+import collections
 import copy
 import os
+import weakref
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -110,7 +112,7 @@ from smage.data import columns as _data_columns
 from smage.data import files as _data_files
 from smage.data import sampling as _data_sampling
 from smage.data import stores as _data_stores
-from smage.data.workers import _ColumnSampleWorker
+from smage.data.workers import _ColumnSampleWorker, _FigureRasterWorker
 from smage.widgets import colormap as _widgets_colormap
 from smage.widgets import panels as _widgets_panels
 from smage.widgets import picker as _widgets_picker
@@ -830,8 +832,19 @@ def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     page._fig_hist_cache = {}
     page._fig_hist_pending = {}
     page._fig_hist_view = None
-    page._fig_hist_sync_key = None
     page._fig_hist_revision = int(getattr(ctx, "_stages_revision", 0))
+    # Image rasters are read on a background thread: opening the module
+    # draws the cards at once and the pictures arrive when their data is
+    # ready (see _figure_raster_get below).
+    rworker = _FigureRasterWorker()
+    page._fig_raster_worker = rworker
+    page._fig_raster_cache = {}
+    page._fig_raster_lru = collections.OrderedDict()
+    page._fig_raster_pending = {}
+    page._fig_raster_users = {}
+    page._fig_raster_waiting = []
+    page._fig_raster_rerender_scheduled = False
+    page.destroyed.connect(lambda *_: rworker.stop())
     canvas_view.enter_callback = lambda: _figure_toggle_break(ctx, page, page._fig_selected)
     canvas_view.delete_callback = lambda: _figure_delete_selected(ctx, page)
     canvas_view.unfocus_callback = lambda: _figure_unfocus(ctx, page)
@@ -844,6 +857,8 @@ def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     canvas_view.select_all_cb = lambda: _figure_select_all(ctx, page)
 
     for plot_dict in page._fig_plots:
+        # Image cards return at once (their layers are read in the
+        # background); everything else draws as before.
         _figure_new_card(ctx, page, plot_dict)
 
     add_scatter.clicked.connect(lambda _=False: _figure_add_plot(ctx, page, "scatter"))
@@ -958,11 +973,29 @@ def _figure_new_card(ctx, page, plot_dict, render: bool=True) -> int:
         plot_widget._img_refresh_timer = rt
 
     page._fig_cards.append(card)
+    if plot_dict.get("type") == "image":
+        # Image layers are read in the background; the renderer asks this
+        # getter for a crop and gets None while the worker is still reading.
+        plot_widget._fig_raster_keys = []
+        plot_widget._fig_raster_getter = (
+            lambda key, job, _w=plot_widget: _figure_raster_get(
+                ctx, page, _w, key, job
+            )
+        )
+        plot_widget._fig_raster_begin = (
+            lambda _w=plot_widget: _figure_raster_begin(ctx, page, _w)
+        )
     if render:
         _widgets_plot_renderer._figure_render(ctx,
             plot_dict, plot_widget,
             column_transforms=page._fig_column_transforms,
             task_id=page._fig_task_id,
+        )
+    else:
+        # Batch callers (an N×N matrix) draw these cards over later event
+        # loop turns; until then they say so instead of showing an empty box.
+        _widgets_plot_renderer._figure_status_title(
+            plot_widget, "Loading…", color="#6b7785", size="10pt"
         )
     _figure_relayout(ctx, page)
     return index
@@ -1019,7 +1052,16 @@ def _figure_close(ctx, page) -> None:
     if worker is not None:
         worker.stop()
     page._fig_hist_view = None
-    page._fig_hist_sync_key = None
+    # Background image reads stop with the page; nothing may redraw a card
+    # after it is gone.
+    raster_worker = getattr(page, "_fig_raster_worker", None)
+    if raster_worker is not None:
+        raster_worker.stop()
+    page._fig_raster_waiting = []
+    page._fig_raster_pending.clear()
+    page._fig_raster_users.clear()
+    page._fig_raster_cache.clear()
+    page._fig_raster_lru.clear()
     # The batch window follows the module: hide it (keeping its state) and
     # show it again when the module is reopened.
     batch = (getattr(ctx, "_figure_batch_windows", {}) or {}).get(
@@ -2711,8 +2753,15 @@ def _figure_filter_mask(ctx, plot_dict, row_task_id=None):
     return mask, None
 
 
-def _figure_image_filter_error(ctx, f, parquet_path):
-    """Return an error string for an invalid filter, or None if it is valid."""
+def _figure_image_filter_error(ctx, f, parquet_path, check_columns=True):
+    """Return an error string for an invalid filter, or None if it is valid.
+
+    `check_columns=False` stops after the structural checks (module and gate
+    exist) and skips reading the gate's data columns.  The asynchronous image
+    renderer uses that: its filter worker reads the columns off the UI thread
+    and reports any missing one, so opening a large filtered image never
+    blocks on a full column read.
+    """
     gating_task = ctx._find_task_by_id(f.get("task_id"))
     if gating_task is None:
         return "Filter module not found"
@@ -2728,6 +2777,8 @@ def _figure_image_filter_error(ctx, f, parquet_path):
     if len(chain) == 1 and chain[0].get("type") == "region":
         # A Region filter is purely spatial; the worker rasterises its rings
         # and no data column has to be read on the UI thread.
+        return None
+    if not check_columns:
         return None
     needed = set()
     for g in chain:
@@ -2796,10 +2847,179 @@ def _figure_image_filter_on_timer(ctx, page) -> None:
 _FIG_HIST_ROWS = 400_000
 _FIG_HIST_CACHE_LIMIT = 8
 
+# Crops kept for instant redraws (colour changes, a filtered re-render, a
+# return to the previous view).  This is a soft limit: crops that any plot's
+# current view still needs are never evicted, so an image with more layers
+# than this still gathers all of them (see _figure_raster_poll).
+_FIG_RASTER_CACHE_LIMIT = 32
+
+
+def _figure_raster_track_waiting(page, widget) -> None:
+    """Remember that this plot is waiting for a background raster."""
+    for ref in page._fig_raster_waiting:
+        if ref() is widget:
+            return
+    try:
+        page._fig_raster_waiting.append(weakref.ref(widget))
+    except TypeError:
+        pass
+
+
+def _figure_raster_get(ctx, page, widget, key, job):
+    """Raster for one image layer, or None while the worker reads it.
+
+    The renderer calls this once per visible layer; a hit is drawn at once,
+    a miss schedules the read and asks for a redraw when it arrives.
+    """
+    # Record every key of this view, hits included: the eviction policy must
+    # protect everything the plot is showing, not only what it is loading.
+    keys = getattr(widget, "_fig_raster_keys", None)
+    if keys is not None and key not in keys:
+        keys.append(key)
+    value = page._fig_raster_cache.get(key)
+    if value is not None:
+        page._fig_raster_lru[key] = None
+        page._fig_raster_lru.move_to_end(key)
+        return value
+    page._fig_raster_users.setdefault(key, set()).add(id(widget))
+    _figure_raster_track_waiting(page, widget)
+    if key not in page._fig_raster_pending:
+        page._fig_raster_pending[key] = True
+        page._fig_raster_worker.request(key, job)
+    return None
+
+
+def _figure_raster_begin(ctx, page, widget) -> None:
+    """Forget this plot's queued requests from its previous view.
+
+    Zooming or panning produces a new crop on every step; letting the old
+    requests run would queue up expensive reads of views nobody sees.
+    """
+    previous = getattr(widget, "_fig_raster_keys", None) or []
+    widget._fig_raster_keys = []
+    if not previous:
+        return
+    users = page._fig_raster_users
+    pending = page._fig_raster_pending
+    for key in previous:
+        group = users.get(key)
+        if group is not None:
+            group.discard(id(widget))
+            if group:
+                continue
+            users.pop(key, None)
+        if pending.pop(key, False):
+            page._fig_raster_worker.drop_queued(key)
+
+
+def _figure_raster_in_use(page) -> set:
+    """Every crop key some plot currently needs for its view."""
+    used = set()
+    for card in page._fig_cards:
+        try:
+            widget = card.plot_widget()
+        except RuntimeError:
+            continue   # the card is being deleted
+        used.update(getattr(widget, "_fig_raster_keys", None) or ())
+    return used
+
+
+def _figure_raster_poll(ctx, page) -> None:
+    """Cache finished crops and redraw plots whose layers are all ready."""
+    worker = getattr(page, "_fig_raster_worker", None)
+    if worker is None:
+        return
+    completed = worker.poll()
+    if not completed:
+        return
+    cache = page._fig_raster_cache
+    lru = page._fig_raster_lru
+    pending = page._fig_raster_pending
+    users = page._fig_raster_users
+    for key, result, error in completed:
+        pending.pop(key, None)
+        users.pop(key, None)
+        if error is not None:
+            _debug_log(f"figure raster: {error}")
+            # Remember the failure: the plot shows the channel as unavailable
+            # instead of asking again on every redraw.
+            cache[key] = (None, None, None)
+        else:
+            cache[key] = result
+        lru[key] = None
+        lru.move_to_end(key)
+    if len(cache) > _FIG_RASTER_CACHE_LIMIT:
+        # Evict least-recently-used crops, but never one that a plot's
+        # current view still needs: an image with more layers than the cache
+        # would otherwise never gather all of them and redraw forever.  The
+        # soft limit then only bounds the history kept for old views.
+        in_use = _figure_raster_in_use(page)
+        for old in list(lru.keys()):
+            if len(cache) <= _FIG_RASTER_CACHE_LIMIT:
+                break
+            if old in pending or old in in_use:
+                continue
+            lru.pop(old, None)
+            cache.pop(old, None)
+    # Redraw a plot only once every layer of its view has arrived.  Redrawing
+    # after each single layer would re-normalise and composite the whole
+    # image once per channel, which is what made a many-channel plot block
+    # the UI for seconds while it loaded.
+    ready = []
+    still = []
+    for ref in page._fig_raster_waiting:
+        widget = ref()
+        if widget is None:
+            continue
+        keys = getattr(widget, "_fig_raster_keys", None) or ()
+        if any(key in pending for key in keys):
+            still.append(ref)
+        else:
+            ready.append(ref)
+    page._fig_raster_waiting = still
+    if ready and not page._fig_raster_rerender_scheduled:
+        page._fig_raster_rerender_scheduled = True
+        QTimer.singleShot(
+            0, page,
+            lambda: _figure_raster_rerender(ctx, page, list(ready)),
+        )
+
+
+def _figure_raster_rerender(ctx, page, queue) -> None:
+    """Draw one waiting plot per event-loop turn (compositing is short)."""
+    page._fig_raster_rerender_scheduled = False
+    while queue:
+        widget = queue.pop(0)()
+        if widget is None:
+            continue
+        index = None
+        for i, card in enumerate(page._fig_cards):
+            if card.plot_widget() is widget:
+                index = i
+                break
+        if index is None or index >= len(page._fig_plots):
+            continue
+        try:
+            _widgets_plot_renderer._figure_render_image(
+                ctx, page._fig_plots[index], widget,
+                column_transforms=page._fig_column_transforms,
+                task_id=page._fig_task_id,
+            )
+        except RuntimeError:
+            continue   # the card was deleted while we waited
+        break
+    if queue:
+        page._fig_raster_rerender_scheduled = True
+        QTimer.singleShot(
+            0, page,
+            lambda: _figure_raster_rerender(ctx, page, queue),
+        )
+
 
 def _figure_page_tick(ctx, page) -> None:
-    """One timer tick: poll the image-filter and channel-histogram workers."""
+    """One timer tick: poll the image-filter, raster and histogram workers."""
     _figure_image_filter_on_timer(ctx, page)
+    _figure_raster_poll(ctx, page)
     _figure_hist_poll(ctx, page)
 
 
@@ -2860,8 +3080,8 @@ def _figure_hist_source(ctx, task_id, parquet_path, channel):
 
     Returns ``(read path, columns, stages, names, min_batch)``. Only channels
     whose whole pipeline can be read from one parquet are accepted; anything
-    else (Segmentation / Region masks) falls back to the exact read, which
-    the caller delays so it never blocks a click.
+    else (Segmentation / Region masks) has no histogram, rather than an
+    exact read that would block the UI thread on a large image.
     """
     import pyarrow.parquet as pq
 
@@ -2911,11 +3131,11 @@ def _figure_hist_source(ctx, task_id, parquet_path, channel):
 
 
 def _figure_hist_update(ctx, page, view, task_id, parquet_path, channel) -> str:
-    """Resolve one histogram view from the cache, worker or deferred read.
+    """Resolve one histogram view from the cache or the sampling worker.
 
     Returns ``"ready"`` (the view was drawn from the cache), ``"pending"``
-    (the worker will fill it) or ``"deferred"`` (an exact read that runs in
-    the poll tick, never inside a click handler).
+    (the worker will fill it) or ``"unavailable"`` (the channel cannot be
+    sampled from one parquet).  Nothing here reads data on the UI thread.
     """
     key = _figure_hist_key(ctx, task_id, parquet_path, channel)
     view["key"] = key
@@ -2928,15 +3148,16 @@ def _figure_hist_update(ctx, page, view, task_id, parquet_path, channel) -> str:
         return "ready"
     if key in page._fig_hist_pending:
         return "pending"
-    if page._fig_hist_sync_key == key:
-        return "deferred"
     try:
         source = _figure_hist_source(ctx, task_id, parquet_path, channel)
     except Exception:  # noqa: BLE001 - a click must never fail on this
         source = None
     if source is None:
-        page._fig_hist_sync_key = key
-        return "deferred"
+        # Segmentation / Region masks and other multi-parquet channels have
+        # no single file to sample.  The old fallback read the whole channel
+        # on the UI thread (seconds on a large image); the histogram is only
+        # advisory, so it is not offered for these channels.
+        return "unavailable"
     read_path, columns, stages, names, min_batch = source
     page._fig_hist_pending[key] = channel
     page._fig_hist_worker.request(
@@ -2960,7 +3181,7 @@ def _figure_hist_apply_view(view, values) -> None:
 
 
 def _figure_hist_poll(ctx, page) -> None:
-    """Collect sampled distributions and run deferred exact reads."""
+    """Collect sampled distributions (all reads happen on the worker)."""
     import numpy as np
 
     worker = getattr(page, "_fig_hist_worker", None)
@@ -2972,7 +3193,6 @@ def _figure_hist_poll(ctx, page) -> None:
         page._fig_hist_revision = revision
         page._fig_hist_cache.clear()
         page._fig_hist_pending.clear()
-        page._fig_hist_sync_key = None
         page._fig_hist_view = None
     cache = page._fig_hist_cache
     pending = page._fig_hist_pending
@@ -2990,31 +3210,6 @@ def _figure_hist_poll(ctx, page) -> None:
             cache.pop(next(iter(cache)))
         if view is not None and view.get("key") == key:
             _figure_hist_apply_view(view, array)
-    deferred = page._fig_hist_sync_key
-    if deferred is None:
-        return
-    if view is None or view.get("key") != deferred:
-        # The panel no longer asks for this channel.
-        page._fig_hist_sync_key = None
-        return
-    if QApplication.activeModalWidget() is not None:
-        # A colour picker is open: never block it with the exact read.
-        return
-    page._fig_hist_sync_key = None
-    try:
-        values = ctx._figure_channel_values(
-            view.get("task_id"), view.get("parquet"), view.get("channel")
-        )
-        array = (
-            np.asarray(values, dtype="float64")
-            if values is not None else np.empty(0, dtype="float64")
-        )
-    except Exception:  # noqa: BLE001
-        array = np.empty(0, dtype="float64")
-    cache[deferred] = array
-    while len(cache) > _FIG_HIST_CACHE_LIMIT:
-        cache.pop(next(iter(cache)))
-    _figure_hist_apply_view(view, array)
 
 
 def _figure_draw_colored_scatter(ctx, plot_widget, x, y, values, cmap, size: float=4, px_mode: bool=True, solid_color=None, point_colors=None) -> None:
@@ -3280,7 +3475,6 @@ def _figure_refresh_all(ctx, page) -> None:
     # Channel distributions come from upstream data too.
     page._fig_hist_cache.clear()
     page._fig_hist_pending.clear()
-    page._fig_hist_sync_key = None
     page._fig_hist_view = None
     for i, card in enumerate(page._fig_cards):
         if i < len(page._fig_plots):
@@ -3458,7 +3652,6 @@ def _figure_rebuild_settings(ctx, page) -> None:
     # The panel that owns the current histogram view is about to be
     # destroyed: a late worker result must not touch its widgets.
     page._fig_hist_view = None
-    page._fig_hist_sync_key = None
     if len(page._fig_selected) > 1:
         _figure_rebuild_settings_multi(ctx, page)
     else:

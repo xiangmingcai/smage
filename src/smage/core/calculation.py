@@ -138,8 +138,14 @@ def _calculation_stage(params, path_key=None) -> dict | None:
                 terms.append({"source": name, "weight": weight})
             if not terms:
                 continue
+            try:
+                constant = float(raw.get("constant") or 0.0)
+            except (TypeError, ValueError):
+                constant = 0.0
+            if not math.isfinite(constant):
+                constant = 0.0
             sources = [term["source"] for term in terms]
-            payload = {"terms": terms}
+            payload = {"terms": terms, "constant": constant}
         else:
             name = _source_name(raw.get("source"), by_id)
             if not name:
@@ -212,6 +218,7 @@ def _calculation_stage(params, path_key=None) -> dict | None:
                 [term["source"], round(float(term["weight"]), 9)]
                 for term in row["payload"].get("terms", [])
             ],
+            round(float(row["payload"].get("constant") or 0.0), 9),
             row["payload"].get("min"),
             row["payload"].get("max"),
             row["payload"].get("method"),
@@ -297,6 +304,9 @@ def _apply_calculation(stage, values, parquet_path=None) -> None:
                 out = part if out is None else out + part
             if out is None:
                 out = np.zeros_like(sources[0], dtype="float64")
+            constant = float(payload.get("constant") or 0.0)
+            if constant:
+                out = out + constant
         else:  # contrast
             raw = np.asarray(sources[0], dtype="float64")
             low = float(payload["domain_min"])

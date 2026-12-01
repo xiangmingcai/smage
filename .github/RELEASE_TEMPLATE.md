@@ -2,14 +2,15 @@
 
 ## Highlights
 
-- **Figure** image plots: right-click → **Save batch…** saves one full-image
-  PDF per data file with the plot's channels, Min/Max, filter and display
-  settings — sample picker, resolution, suffix, empty output folder, and
-  Start / Pause / Continue.
-- **Figure** has a module **Log** below the plot settings; batch progress is
-  written there file by file and kept with the module.
-- **Origin** now matches the image's real width/height ratio.
-- **Region**: **Add New Region** responds immediately in large projects.
+- **Figure** image plots load in the background: the module opens
+  immediately, the picture appears when its channels are ready, and zooming
+  or panning never blocks the window. Large files are no longer read whole
+  for a full-frame view.
+- **Calculation** **Add** rows take an optional **Constant**
+  (`Σ weight × channel + constant`, default 0, may be negative).
+- **Calculation** **Close** works without saving first — the
+  unsaved-changes prompt was silently swallowed by a dialog-parent error,
+  which is fixed (also in Data Import's Copy / Paste / Apply-to messages).
 
 ## Downloads
 

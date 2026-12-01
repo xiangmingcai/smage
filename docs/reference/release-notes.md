@@ -3,6 +3,28 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.9.1 — 2026-12-02
+
+- **Figure** image plots load in the background: the module opens at once,
+  the picture appears when all of its channels are ready, and zooming or
+  panning keeps the current image until the new view is read.
+- Interactive image views no longer read a whole large file for a full-frame
+  view; the finest pyramid level is upscaled once the view covers more than
+  4 MP. Exports and Save batch keep the exact pixels.
+- An image with many channels now finishes drawing (the cache keeps every
+  crop the view needs), and the module no longer stalls after opening a
+  large image — for example when clicking the file dropdown.
+- The settings histogram for channels that cannot be sampled (segmentation
+  or Region masks) no longer reads the whole channel on the UI thread.
+- **Calculation**: **Add** rows take an optional **Constant**
+  (`Σ weight × channel + constant`, default 0, may be negative).
+- **Calculation** **Close** works without saving first; the unsaved-changes
+  prompt was silently swallowed by a dialog-parent error (the same error in
+  Data Import's Copy / Paste / Apply-to messages is fixed).
+- Opening a saved **Calculation** module no longer marks it as modified.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.9.0 — 2026-12-01
 
 - **Figure** image plots: right-click → **Save batch…** writes one

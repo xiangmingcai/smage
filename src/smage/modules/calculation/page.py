@@ -664,6 +664,9 @@ def _build_calculation_page(ctx, name: str, task_def: dict,
         row.setdefault("id", uuid4().hex)
         row.setdefault("type", "clip")
         row.setdefault("visible", True)
+        if row.get("type") == "add":
+            # Older projects stored only the weighted terms.
+            row.setdefault("constant", 0.0)
     params["rows"] = rows
     page._calc_rows = rows
     page._calc_snapshot = copy.deepcopy(params)
@@ -1219,6 +1222,30 @@ def _calc_add_editor(ctx, page, row, index) -> QWidget:
     add.setEnabled(not page._calc_locked)
     add.clicked.connect(lambda _=False: _calc_add_term(ctx, page, row))
     v.addWidget(add, 0, Qt.AlignmentFlag.AlignLeft)
+    # Added once to the weighted sum (output = Σ weight × channel + constant).
+    constant_row = QWidget()
+    constant_layout = QHBoxLayout(constant_row)
+    constant_layout.setContentsMargins(0, 0, 0, 0)
+    constant_layout.setSpacing(6)
+    constant_layout.addWidget(QLabel("Constant"))
+    row.setdefault("constant", 0.0)
+    constant = _NoWheelDoubleSpinBox()
+    constant.setDecimals(3)
+    constant.setRange(-1e12, 1e12)
+    try:
+        constant.setValue(float(row.get("constant") or 0.0))
+    except (TypeError, ValueError):
+        constant.setValue(0.0)
+    constant.setFixedWidth(100)
+    constant.setEnabled(not page._calc_locked)
+    constant.setToolTip("Added once to the sum; may be negative")
+    constant.valueChanged.connect(
+        lambda value: _calc_add_constant(ctx, page, row, value)
+    )
+    constant_layout.addWidget(constant)
+    constant_layout.addStretch()
+    v.addWidget(constant_row)
+    host._calc_constant = constant
     return host
 
 
@@ -1332,6 +1359,7 @@ def _calc_type_changed(ctx, page, row, combo) -> None:
     row.setdefault("source", None)
     if kind == "add":
         row.setdefault("terms", [{"weight": 1.0, "source": None}])
+        row.setdefault("constant", 0.0)
     elif kind == "scale":
         row.setdefault("method", "log10")
         row.setdefault("cofactor", 5.0)
@@ -1389,6 +1417,13 @@ def _calc_term_weight(ctx, page, row, term, value) -> None:
     if page._calc_updating:
         return
     term["weight"] = float(value)
+    _calc_changed(ctx, page, row)
+
+
+def _calc_add_constant(ctx, page, row, value) -> None:
+    if page._calc_updating:
+        return
+    row["constant"] = float(value)
     _calc_changed(ctx, page, row)
 
 
@@ -1500,7 +1535,7 @@ def _calc_choose_row_files(ctx, page, row) -> None:
 def _calc_add_row(ctx, page) -> None:
     if not page._calc_files:
         QMessageBox.information(
-            ctx, "Calculation", "Select at least one data file first."
+            ctx.host, "Calculation", "Select at least one data file first."
         )
         return
     columns = _calc_common_columns(ctx, page, page._calc_files)
@@ -1546,7 +1581,7 @@ def _calc_delete_row(ctx, page) -> None:
                 used_by.append(str(other.get("output") or "row"))
     if used_by:
         QMessageBox.warning(
-            ctx, "Calculation",
+            ctx.host, "Calculation",
             "This row cannot be deleted because these rows use its "
             "channel:\n" + "\n".join(used_by),
         )
@@ -1582,7 +1617,7 @@ def _calc_reorder(ctx, page, row_id: str, target: int) -> None:
         rows.pop(target)
         rows.insert(old_index, row)
         QMessageBox.warning(
-            ctx, "Calculation",
+            ctx.host, "Calculation",
             "The row cannot move there because it would put a calculation "
             "below a row that uses its channel:\n"
             + "\n".join(order_errors[:6]),
@@ -1856,16 +1891,29 @@ def _calc_poll_ranges(ctx, page) -> None:
             continue
         if high <= low:
             high = low + 1.0
+        new_min, new_max = float(low), float(high)
+        if row.get("type") == "clip":
+            stored = (row.get("min"), row.get("max"))
+        else:
+            domain = row.get("domain") or {}
+            stored = (domain.get("min"), domain.get("max"))
+        if stored == (new_min, new_max):
+            # Recomputing the range on open finds exactly the saved values:
+            # nothing changed, so the module must stay unmodified (otherwise
+            # closing it would ask to discard changes the user never made).
+            if status is not None:
+                status.hide()
+            continue
         page._calc_updating = True
         try:
             if row.get("type") == "clip":
-                row["min"] = float(low)
-                row["max"] = float(high)
+                row["min"] = new_min
+                row["max"] = new_max
                 row["auto_range"] = True
             else:
                 domain = row.setdefault("domain", {})
-                domain["min"] = float(low)
-                domain["max"] = float(high)
+                domain["min"] = new_min
+                domain["max"] = new_max
                 domain["auto"] = True
             if widget is not None:
                 editor = getattr(widget, "_calc_editor", None)
@@ -2266,7 +2314,7 @@ def _calc_save_now(ctx, page) -> None:
     errors = _calc_row_errors(ctx, page)
     if not page._calc_files:
         QMessageBox.warning(
-            ctx, "Calculation", "Select at least one data file first."
+            ctx.host, "Calculation", "Select at least one data file first."
         )
         return
     if errors:
@@ -2277,7 +2325,7 @@ def _calc_save_now(ctx, page) -> None:
             if len(messages) >= 6:
                 break
         QMessageBox.warning(
-            ctx, "Calculation",
+            ctx.host, "Calculation",
             "Fix these problems before saving:\n" + "\n".join(messages[:6]),
         )
         return
@@ -2296,7 +2344,7 @@ def _calc_save_now(ctx, page) -> None:
 def _calc_close(ctx, page) -> None:
     if page._calc_dirty:
         reply = QMessageBox.question(
-            ctx, "Close Calculation",
+            ctx.host, "Close Calculation",
             "There are unsaved changes.\nClose without saving? Unsaved "
             "changes will be lost.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

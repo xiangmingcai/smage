@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import sys
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +31,7 @@ import _e2e_helpers as e2e  # noqa: E402
 
 from smage.modules.figure.page import _FigurePermuteDialog  # noqa: E402
 from smage.modules.figure import page as _figure_page
+from smage.data import workers as _workers  # noqa: E402
 from smage.data.image_index import _build_image_index_files  # noqa: E402
 from smage.widgets.controls import _SizeField  # noqa: E402
 from smage.widgets import picker as _widgets_picker  # noqa: E402
@@ -588,6 +591,191 @@ def image_cursor_readout() -> None:
         harness.check("Channel 1:" in text, text)
         harness.check("200.0" in text, "one-decimal intensity: " + text)
         harness.check("—" not in text, text)
+    finally:
+        _close(window)
+
+
+@harness.case("mod.figure.image_async_open", "L4", "figure", tags=("fast",))
+def image_loads_after_module_opens() -> None:
+    """A Figure module opens before its image raster is read.
+
+    The raster lives on the background worker, so a slow (large) read can
+    neither delay the module window nor blank an image that is already on
+    screen when the view changes.
+    """
+    figure = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, _parquet = e2e.image_project("figure_async_open", tasks=[figure])
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fig-1", "figure", "Figure")
+    harness.pump(300)
+    original = _workers._FigureRasterWorker._compute
+    started = threading.Event()
+    release = threading.Event()
+    view_started = threading.Event()
+    view_release = threading.Event()
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.wait_for(
+            lambda: getattr(
+                page._fig_cards[0].plot_widget(), "_img_data", None
+            ) is not None,
+            timeout=20, message="the first image",
+        )
+        _figure_page._figure_save_now(ctx, page)
+        _figure_page._figure_close(ctx, page)
+        harness.pump(100)
+
+        def blocked(worker_self, *args, **kwargs):
+            started.set()
+            release.wait(20)
+            return original(worker_self, *args, **kwargs)
+
+        _workers._FigureRasterWorker._compute = blocked
+        began = time.perf_counter()
+        window._open_module("fig-1", "figure", "Figure")
+        opened = time.perf_counter() - began
+        page = window.tabs.currentWidget()
+        widget = page._fig_cards[0].plot_widget()
+        harness.check(
+            opened < 5.0,
+            f"the module opens while the image is read ({opened:.2f}s)",
+        )
+        harness.check(
+            getattr(widget, "_img_path", None) is not None,
+            "the image plot is built",
+        )
+        harness.check(
+            getattr(widget, "_img_data", None) is None,
+            "no raster before the worker answers",
+        )
+        harness.check(started.wait(10), "the worker started reading")
+        release.set()
+        harness.wait_for(
+            lambda: getattr(widget, "_img_data", None) is not None,
+            timeout=20, message="the image after the worker finished",
+        )
+
+        # A new view while a crop is being read keeps the old image visible.
+        def blocked_view(worker_self, *args, **kwargs):
+            view_started.set()
+            view_release.wait(20)
+            return original(worker_self, *args, **kwargs)
+
+        _workers._FigureRasterWorker._compute = blocked_view
+        previous = widget._img_data
+        viewbox = widget.getPlotItem().getViewBox()
+        viewbox.setRange(xRange=(0, 16), yRange=(0, 16), padding=0)
+        harness.wait_for(
+            lambda: view_started.is_set(), timeout=10,
+            message="the zoom starts a read",
+        )
+        harness.check(
+            widget._img_data is previous,
+            "the previous image stays on screen while the zoom loads",
+        )
+        view_release.set()
+        harness.wait_for(
+            lambda: widget._img_data is not previous,
+            timeout=20, message="the zoomed image",
+        )
+    finally:
+        release.set()
+        view_release.set()
+        _workers._FigureRasterWorker._compute = original
+        _close(window)
+
+
+@harness.case("mod.figure.image_many_layers", "L4", "figure", tags=("fast",))
+def image_many_layers() -> None:
+    """An image with more layers than the old cache still draws, once."""
+    from smage.core.image_ops import (
+        _image_level_for_view, _image_uses_raw,
+    )
+
+    # Raw reads are capped for interactive views; exports keep exact pixels.
+    levels = [{"block": 4}, {"block": 8}, {"block": 16}]
+    harness.check(
+        _image_uses_raw((0, 500, 0, 500), 2, levels, 4_000_000),
+        "a small deep-zoom area reads raw pixels",
+    )
+    harness.check(
+        not _image_uses_raw((0, 3000, 0, 3000), 2, levels, 4_000_000),
+        "a full-frame view of a large image uses the pyramid",
+    )
+    harness.check(
+        _image_uses_raw((0, 3000, 0, 3000), 2, levels, None),
+        "an export (no cap) still reads raw pixels",
+    )
+    harness.eq(_image_level_for_view(2, levels)["block"], 4)
+    harness.eq(_image_level_for_view(5, levels)["block"], 8)
+    harness.eq(_image_level_for_view(100, levels)["block"], 16)
+
+    figure = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, parquet = e2e.image_project("figure_many_layers", tasks=[figure])
+    import pandas as pd
+
+    frame = pd.read_parquet(parquet)
+    names = ["Channel 1"]
+    for index in range(2, 13):
+        name = f"Channel {index}"
+        frame[name] = frame["Channel 1"] * (index % 3)
+        names.append(name)
+    frame.to_parquet(parquet, index=False)
+    columns = project.load_columns()
+    columns[Path(parquet).name] = list(frame.columns)
+    project.save_columns(columns)
+    project.save()
+    _build_image_index_files(parquet)
+
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fig-1", "figure", "Figure")
+    harness.pump(300)
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        _figure_page._figure_add_plot(ctx, page, "image")
+        plot = page._fig_plots[0]
+        plot["layers"] = [
+            {"parameter": name, "color": (40, 120, 200), "name": name}
+            for name in names
+        ]
+        _figure_page._figure_apply_change(ctx, page, 0, plot)
+        widget = page._fig_cards[0].plot_widget()
+        harness.wait_for(
+            lambda: getattr(widget, "_img_data", None) is not None,
+            timeout=30, message="all 12 layers",
+        )
+        # Every layer of the view stays cached (the old six-entry limit
+        # could never gather them, so the plot redrew and re-read forever).
+        keys = list(widget._fig_raster_keys)
+        harness.eq(len(keys), 12, "one crop per layer")
+        harness.check(
+            all(key in page._fig_raster_cache for key in keys),
+            "all layer crops are cached",
+        )
+        harness.eq(page._fig_raster_pending, {}, "nothing is still loading")
+        harness.pump(400)
+        harness.eq(
+            [ref() for ref in page._fig_raster_waiting if ref() is not None],
+            [], "the plot stopped waiting (no redraw loop)",
+        )
+        harness.eq(len(plot["layers"]), 12)
+
+        # An unsampleable channel offers no histogram instead of a
+        # full-column read on the UI thread.
+        view = {"row": 0, "channel": "NotAChannel", "apply": lambda v: None}
+        status = _figure_page._figure_hist_update(
+            ctx, page, view, page._fig_task_id, parquet, "NotAChannel"
+        )
+        harness.eq(status, "unavailable")
+        harness.check(
+            not hasattr(page, "_fig_hist_sync_key"),
+            "the deferred exact read is gone",
+        )
     finally:
         _close(window)
 

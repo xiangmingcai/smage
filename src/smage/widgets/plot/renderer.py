@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 import pyqtgraph as pg
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QFrame,
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from smage.core.formatting import _format_level, _round_level
 from smage.core.gc_guard import _defer_gc
-from smage.core.image_ops import _pool_mask
+from smage.core.image_ops import _RAW_MAX_PIXELS, _pool_mask
 from smage.core.pipeline import (
     _evaluate_stages, _pipeline_touches, _rename_applies, _stages_after,
 )
@@ -105,8 +105,23 @@ class _FigureLegendWidget(QFrame):
         self._lay = QVBoxLayout(self)
         self._lay.setContentsMargins(6, 6, 6, 6)
         self._lay.setSpacing(4)
+        self._layers_signature = None
 
     def set_layers(self, layers) -> None:
+        # Rebuilding the rows changes the legend's size, which resizes the
+        # aspect-locked image view and re-triggers its LOD render — an
+        # endless redraw loop on a many-channel image.  An unchanged layer
+        # set must not touch the widgets at all.
+        signature = tuple(
+            (
+                str(layer.get("name") or layer.get("parameter") or ""),
+                tuple(layer.get("color", (255, 255, 255))),
+            )
+            for layer in layers
+        )
+        if signature == self._layers_signature:
+            return
+        self._layers_signature = signature
         while self._lay.count():
             item = self._lay.takeAt(0)
             w = item.widget()
@@ -611,6 +626,30 @@ def _image_filter_fraction_for_rect(mask_ent, manifest, rect, shape):
     return mask2d[np.ix_(qj, qi)].astype("float64")
 
 
+def _figure_raster_key(parquet_path, manifest, channel, bbox, spacing,
+                       mask_sig, stages, force_raw=False) -> tuple:
+    """Identity of one background raster: everything that changes pixels.
+
+    The manifest's file stamp is part of it, so a regenerated file at the
+    same path never reuses the previous crop.
+    """
+    import json
+
+    try:
+        stage_sig = json.dumps(stages, sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        stage_sig = repr(stages)
+    manifest = manifest or {}
+    return (
+        str(parquet_path), str(channel),
+        manifest.get("file_size"), manifest.get("file_mtime"),
+        round(float(bbox[0]), 6), round(float(bbox[1]), 6),
+        round(float(bbox[2]), 6), round(float(bbox[3]), 6),
+        round(float(spacing), 6), tuple(mask_sig or ()),
+        stage_sig, bool(force_raw),
+    )
+
+
 def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=None, task_id=None, extra_stages=None, row_mask=None, image_levels=None, base_stages=None, delta_stages=None, base_cache=None, base_sig=None, base_coords=()) -> None:
     """Render an Image plot as a raster (LOD pyramid), ImageJ-style.
 
@@ -629,9 +668,21 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
     """
     import numpy as np
     ctx._figure_bump_render_token(plot_widget)
-    plot_widget._image_probe = None
-    _figure_hide_cursor_readout(plot_widget)
-    ctx._figure_update_image_legend(plot_widget, [])
+    # Figure page cards read their rasters on a background thread, so
+    # opening the module (or zooming) never waits for a large image.  Every
+    # other caller (Gating, Illumination, the batch export, …) keeps the
+    # synchronous path and still has the image when this returns.
+    raster_getter = getattr(plot_widget, "_fig_raster_getter", None)
+    raster_begin = getattr(plot_widget, "_fig_raster_begin", None)
+    async_raster = (
+        raster_getter is not None
+        and row_mask is None
+        and base_stages is None
+    )
+    if not async_raster:
+        plot_widget._image_probe = None
+        _figure_hide_cursor_readout(plot_widget)
+        ctx._figure_update_image_legend(plot_widget, [])
     # Apply the axis labels before any early return: switching from a
     # scatter plot to an image must show x/y even if this file cannot be
     # rastered yet. The later call is a no-op thanks to the signature check.
@@ -643,6 +694,12 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
         _figure_status_title(plot_widget, "No data file", color="#c0392b", size="10pt")
         return
     parquet_path = rec.get("parquet")
+    if async_raster and (
+        not getattr(plot_widget, "_img_fitted", False)
+        or getattr(plot_widget, "_img_path", None) != parquet_path
+    ):
+        # A different image: the old file's colours no longer apply.
+        ctx._figure_update_image_legend(plot_widget, [])
     # Display-only scale transforms (never modify the data itself).
     display_cache = {}
 
@@ -717,7 +774,11 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
         key = (parquet_path, sig)
         cache = getattr(ctx, "_image_filter_cache", {})
         if key not in cache:
-            err = ctx._figure_image_filter_error(f, parquet_path)
+            # Reading the gate's columns can be a full pass over a large
+            # image; the async path leaves that to the filter worker.
+            err = ctx._figure_image_filter_error(
+                f, parquet_path, not async_raster
+            )
             if err:
                 _figure_status_title(plot_widget, err, color="#c0392b", size="10pt")
                 return
@@ -763,7 +824,9 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
     cover = None
     if task_id:
         cover = ctx._subsample_cover_crop(
-            task_id, parquet_path, manifest, (x0, x1, y0, y1), spacing
+            task_id, parquet_path, manifest, (x0, x1, y0, y1), spacing,
+            # Match the raster's raw/level choice so the mask shape lines up.
+            raw_cap=_RAW_MAX_PIXELS if async_raster else None,
         )
 
     stages = (
@@ -828,6 +891,22 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
     # Channels whose stored pyramid cannot be read: reported as such
     # instead of "parameter not in this file".
     missing_pyramid = []
+    # The filter mask is part of the raster's identity: a different gate (or
+    # no gate) must not reuse a cached crop.  `async_raster` never sees a
+    # row_mask (a Gating subset draws synchronously).
+    mask_sig = (
+        (
+            "filter", f.get("task_id"), f.get("gate_id"),
+            # A gate edit (module save) rebuilds the filter mask; the crop
+            # that pooled it must not be reused.
+            int(getattr(ctx, "_stages_revision", 0)),
+        )
+        if f else ("none",)
+    )
+    # A new view supersedes this plot's earlier, still-queued requests.
+    if async_raster and raster_begin is not None:
+        raster_begin()
+    pending_rasters = 0
     for layer in layers:
         if layer.get("visible") is False:
             continue
@@ -1033,6 +1112,25 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
                     base_sig=base_sig, base_coords=base_coords,
                 )
                 cname = None
+            elif async_raster:
+                key = _figure_raster_key(
+                    parquet_path, manifest, channel, (x0, x1, y0, y1),
+                    spacing, mask_sig, raster_stages,
+                )
+                got = raster_getter(key, (
+                    parquet_path, manifest, (x0, x1, y0, y1), spacing,
+                    channel, mask_ent, raster_stages, False,
+                ))
+                if got is None:
+                    # The worker is reading it; draw the finished layers once
+                    # every one of them has arrived.
+                    pending_rasters += 1
+                    continue
+                chan, rect_tuple, frac = got
+                if chan is None:
+                    continue
+                rect = QRectF(*rect_tuple) if rect_tuple else None
+                cname = channel if raster_stages is None else None
             else:
                 chan, rect, frac = ctx._image_raster(
                     parquet_path, manifest, (x0, x1, y0, y1), spacing, channel,
@@ -1138,6 +1236,15 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
         if ref_shape is None:
             ref_shape = norm.shape
             ref_rect = rect
+
+    if pending_rasters:
+        # Some layers are still being read in the background.  Keep the
+        # image that is already on screen (if any) instead of blanking it;
+        # the page's timer re-renders this plot when the data arrives.
+        _figure_status_title(
+            plot_widget, "Loading image…", color="#6b7785", size="10pt"
+        )
+        return
 
     if not rasters or ref_shape is None:
         img.setVisible(False)
@@ -1854,10 +1961,14 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
         hist_plot.setTitle(
             f"{channel} — loading histogram…", color="#5a6673", size="8pt"
         )
-        if status == "deferred":
-            # An exact read that runs after any open dialog closes.
+        if status == "unavailable":
+            # No single parquet holds this channel (segmentation / region
+            # masks); reading it whole on the UI thread would freeze a large
+            # image, so the histogram is not offered.
+            hist_state["loading"] = False
+            hist_plot.clear()
             hist_plot.setTitle(
-                f"{channel} — histogram loads shortly…",
+                f"{channel} — histogram not available",
                 color="#5a6673", size="8pt",
             )
 
