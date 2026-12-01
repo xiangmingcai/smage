@@ -16,7 +16,7 @@ can be copied into a feature table.
 | Key in From Files | The column that identifies a class in the From files. |
 | Key in To Files | The column that matches that key in the To files. |
 | Match | How keys are matched (exact value, renamed pairs, …). |
-| Channels to map | The From channels that should be copied to the To files. |
+| Channels to map | The From channels that should be copied to the To files. Drag a row to change the order of the new columns. |
 
 ## Matching files
 
@@ -51,10 +51,19 @@ made — show `—` until **Check key overlap** fills them. Every pairing can be
 changed in the Match table, which also shows how many key values the two files
 share.
 
+Changing the **Data files** selections keeps everything that is still valid:
+a From file that stays selected keeps its pairing and counts, and adding To
+files only adds options to the dropdowns. Deselecting a To file clears the
+pairings (and their counts) that pointed at it, so nothing is written to a
+file that is no longer part of the module.
+
 ## Output
 
 New columns on each **To** file: every event receives the value of its class.
 The output is registered as a generated data file for downstream modules.
+
+The **Channels to map** table can be reordered by dragging a row; the new
+columns are written, and offered downstream, in that order.
 
 ## Notes
 

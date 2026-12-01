@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -328,7 +329,11 @@ def _fup_features_panel(ctx, page) -> QWidget:
     select_btn.setEnabled(not page._fup_locked)
     lay.addWidget(select_btn)
 
-    table = QTableWidget()
+    table = _ReorderTable(
+        on_move=lambda source, target: _fup_move_feature(
+            ctx, page, source, target
+        ),
+    )
     table.setColumnCount(2)
     table.setHorizontalHeaderLabels(
         ["Channel in From File", "New name in To Files"]
@@ -338,6 +343,20 @@ def _fup_features_panel(ctx, page) -> QWidget:
     header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
     table.verticalHeader().setVisible(False)
     table.verticalHeader().setDefaultSectionSize(34)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    if page._fup_locked:
+        table.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
+    else:
+        table.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        table.setDefaultDropAction(Qt.DropAction.MoveAction)
+        table.setDragEnabled(True)
+        table.setAcceptDrops(True)
+        table.setDropIndicatorShown(True)
+        table.setToolTip(
+            "Drag a row to change the order of the new columns in the To "
+            "files."
+        )
     table.setStyleSheet("QTableWidget { background: #ffffff; border: none; }")
     lay.addWidget(table, 1)
     page._fup_features_table = table
@@ -455,6 +474,34 @@ def _fup_select_files(ctx, page, which) -> None:
                 for path, value in (page._fup_params.get(name) or {}).items()
                 if path in keep
             }
+    else:
+        # A pairing whose To file was deselected must not stay behind: its
+        # row would show an internal path and Calculate would keep writing
+        # to a file that is no longer part of the module.
+        keep_to = {str(path) for path in page._fup_params[key]}
+        matches = dict(page._fup_params.get("matches") or {})
+        stats = dict(page._fup_params.get("match_stats") or {})
+        dropped = [
+            from_path for from_path, to_path in matches.items()
+            if str(to_path) not in keep_to
+        ]
+        if dropped:
+            for from_path in dropped:
+                matches.pop(from_path, None)
+                stats.pop(from_path, None)
+            page._fup_params["matches"] = matches
+            page._fup_params["match_stats"] = stats
+            names_text = ", ".join(
+                _data_naming._comp_file_name(ctx, from_path, page._fup_task_id)
+                for from_path in dropped[:5]
+            )
+            if len(dropped) > 5:
+                names_text += f", … ({len(dropped)} total)"
+            _fup_log(
+                ctx, page,
+                f"Cleared {len(dropped)} pairing(s) whose To file is no "
+                f"longer selected: {names_text}",
+            )
     _fup_refresh_files(ctx, page)
     _fup_mark_dirty(ctx, page)
 
@@ -509,7 +556,11 @@ def _fup_rebuild_features(ctx, page) -> None:
     table.setRowCount(len(features))
     for i, feat in enumerate(features):
         src_item = QTableWidgetItem(feat.get("source") or "")
-        src_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        src_item.setFlags(
+            Qt.ItemFlag.ItemIsEnabled
+            | Qt.ItemFlag.ItemIsSelectable
+            | Qt.ItemFlag.ItemIsDragEnabled
+        )
         table.setItem(i, 0, src_item)
 
         name_box = QWidget()
@@ -535,6 +586,33 @@ def _fup_rebuild_features(ctx, page) -> None:
         table.setCellWidget(i, 1, name_box)
         warn.setVisible((feat.get("name") or "").strip() in dup)
     table.blockSignals(False)
+
+
+def _fup_move_feature(ctx, page, source, target) -> None:
+    """Move one channel to a new position (a drag in the channels table)."""
+    features = list(page._fup_params.get("features") or [])
+    try:
+        source = int(source)
+        target = int(target)
+    except (TypeError, ValueError):
+        return
+    if not 0 <= source < len(features):
+        return
+    # `target` is the insertion index from the drop indicator: dropping
+    # below a row means "after it", so removing the dragged row shifts it.
+    if target > source:
+        target -= 1
+    target = max(0, min(target, len(features) - 1))
+    if target == source:
+        return
+    item = features.pop(source)
+    features.insert(target, item)
+    page._fup_params["features"] = features
+    _fup_rebuild_features(ctx, page)
+    table = getattr(page, "_fup_features_table", None)
+    if table is not None and 0 <= target < table.rowCount():
+        table.selectRow(target)
+    _fup_mark_dirty(ctx, page)
 
 
 def _fup_existing_columns(ctx, page) -> set:
@@ -1115,6 +1193,39 @@ def _fup_rebuild_match_row(ctx, page, row) -> None:
     combo = table.cellWidget(row, 1)
     to_path = combo.currentData() if combo is not None else None
     _fup_fill_match_stats(ctx, page, row, from_path, to_path)
+
+
+class _ReorderTable(QTableWidget):
+    """A table whose rows can be dragged into a new order.
+
+    Qt's internal move only reorders model items; the editable name widgets
+    live in ``setCellWidget`` and would not follow.  The drop is therefore
+    turned into a callback that moves the underlying list and rebuilds the
+    table.
+    """
+
+    def __init__(self, on_move=None, parent=None):
+        super().__init__(parent)
+        self._on_move = on_move
+
+    def dropEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        source = self.currentRow()
+        target = self.rowAt(event.position().toPoint().y())
+        if target < 0:
+            target = self.rowCount() - 1
+        position = self.dropIndicatorPosition()
+        if position == (
+            QAbstractItemView.DropIndicatorPosition.BelowItem
+        ) or (
+            # Dropping onto a row while dragging downwards means "after it";
+            # otherwise "onto" is treated as "before the row".
+            position == QAbstractItemView.DropIndicatorPosition.OnItem
+            and 0 <= source < target
+        ):
+            target += 1
+        event.accept()
+        if source >= 0 and self._on_move is not None:
+            self._on_move(source, target)
 
 
 class _LazyMatchCombo(_NoWheelComboBox):

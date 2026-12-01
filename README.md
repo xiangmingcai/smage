@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.8.2`; modules and
+> **Status:** early development. The current release is `0.8.3`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,15 +17,16 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.8.2
+## What's new in 0.8.3
 
-- **Map** splits matching into two steps: **Match** only pairs the From and To
-  files by name (nothing is read, so it is fast even for hundreds of files),
-  and the new **Check key overlap** button reads both key columns of every
-  matched pair to fill the key counts without changing the pairing.
-- Both steps run in the background, one file at a time, updating each row and
-  a log line as they go; **Cancel** stops after the current file. Choosing a
-  To file for one row re-reads just that row.
+- **Map**: drag a row in the **Channels to map** table to change the order of
+  the new columns — they are written to the To files and offered downstream
+  in that order.
+- Changing the **Data files** selection keeps what is still valid: a From
+  file that stays selected keeps its pairing and key counts, and adding To
+  files only adds dropdown options. Deselecting a To file clears the pairings
+  that pointed at it, so Calculate cannot write to a file the module no
+  longer includes.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -69,7 +70,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.8.2 was released. Use a **Python 3.11** environment
+were current when Smage 0.8.3 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

@@ -4,6 +4,22 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.8.3] — 2026-12-01
+
+### Added
+
+- **Map** channels can be reordered by dragging a row in the **Channels to
+  map** table. The new columns are written to the To files, and offered
+  downstream, in that order.
+
+### Changed
+
+- **Map** keeps everything that is still valid when the Data files selection
+  changes: a From file that stays selected keeps its pairing and key counts,
+  and adding To files only adds dropdown options. Deselecting a To file now
+  clears the pairings (and their counts) that pointed at it, so Calculate
+  cannot keep writing to a file the module no longer includes.
+
 ## [0.8.2] — 2026-12-01
 
 ### Changed

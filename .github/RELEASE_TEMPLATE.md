@@ -2,12 +2,12 @@
 
 ## Highlights
 
-- **Map** splits matching into two steps: **Match** only pairs the From and To
-  files by name (nothing is read, fast for hundreds of files), and the new
-  **Check key overlap** button reads both key columns of every matched pair
-  to fill the key counts without changing the pairing.
-- Both steps run in the background, one file at a time, updating each row and
-  a log line as they go; **Cancel** stops after the current file.
+- **Map**: drag a row in the **Channels to map** table to set the order of the
+  new columns; they are written to the To files and offered downstream in
+  that order.
+- Changing the **Data files** selection keeps what is still valid: retained
+  From files keep their pairing and key counts, and adding To files only adds
+  options. Deselecting a To file clears the pairings that pointed at it.
 
 ## Downloads
 

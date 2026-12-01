@@ -518,5 +518,139 @@ def match_pairs_without_reading() -> None:
         harness.close_window(window)
 
 
+@harness.case("mod.feature_up.channel_order", "L4", "feature_up",
+              tags=("fast",))
+def channel_order_is_draggable() -> None:
+    """Dragging a channel row changes the output column order."""
+    from PySide6.QtWidgets import QAbstractItemView
+
+    project = harness.new_project("feature_up_channel_order", rows=4)
+    to_path = project.data_dir / "cells.parquet"
+    from_path = project.data_dir / "cells_Mask.parquet"
+    pd.DataFrame({
+        "cell": np.arange(1, 5, dtype="int32"),
+        "x": np.arange(1, 5, dtype="int32"),
+        "y": np.arange(1, 5, dtype="int32"),
+    }).to_parquet(to_path, index=False)
+    pd.DataFrame({
+        "cell": np.arange(1, 5, dtype="int32"),
+        "area": np.arange(1, 5, dtype="float64"),
+        "perimeter": np.arange(1, 5, dtype="float64") * 2,
+    }).to_parquet(from_path, index=False)
+    columns = project.load_columns()
+    columns[to_path.name] = ["cell", "x", "y"]
+    columns[from_path.name] = ["cell", "area", "perimeter"]
+    project.save_columns(columns)
+    project.workflow["tasks"][0]["params"]["processed"].extend([
+        {"name": "cells.tiff", "source": "C:/data/cells.tiff",
+         "parquet": str(to_path), "rows": 4},
+        {"name": "cells_Mask", "source": "C:/data/cells_Mask",
+         "parquet": str(from_path), "rows": 4},
+    ])
+    task = harness.task_def(
+        "map", task_id="fup-order", name="Map",
+        params={
+            "from_files": [str(from_path)],
+            "to_files": [str(to_path)],
+            "key_from": "cell",
+            "key_to": "cell",
+            "matches": {str(from_path): str(to_path)},
+            "features": [
+                {"source": "area", "name": "area"},
+                {"source": "perimeter", "name": "perimeter"},
+            ],
+        },
+    )
+    project.workflow["tasks"][0]["children"].append(task)
+    project.save()
+
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fup-order", "map", "Map")
+    harness.pump(300)
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        table = page._fup_features_table
+        harness.eq(
+            table.dragDropMode(),
+            QAbstractItemView.DragDropMode.InternalMove,
+            "the channels table accepts row drags",
+        )
+        # Drag the first channel below the second, as a drop would.
+        feature_up_page._fup_move_feature(ctx, page, 0, 2)
+        harness.eq(
+            [f["source"] for f in page._fup_params["features"]],
+            ["perimeter", "area"],
+            "the dragged order is stored",
+        )
+        harness.eq(table.item(0, 0).text(), "perimeter")
+        harness.check(page._fup_dirty, "the drag marks the module unsaved")
+
+        with harness.patch_dialogs(
+            feature_up_page,
+            question=QMessageBox.StandardButton.Yes,
+            information=QMessageBox.StandardButton.Ok,
+        ):
+            feature_up_page._fup_calculate(ctx, page)
+        _wait_calc(page)
+        record = (page._fup_params.get("outputs") or {}).get(str(to_path))
+        harness.check(isinstance(record, dict), "the mapped file was written")
+        frame = pd.read_parquet(project.path / record["path"])
+        harness.eq(
+            list(frame.columns), ["perimeter", "area"],
+            "the new columns follow the dragged order",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case("mod.feature_up.to_selection", "L4", "feature_up",
+              tags=("fast",))
+def to_selection_prunes_pairings() -> None:
+    """Deselecting a To file clears the pairings that pointed at it."""
+    project = _persisted_project("feature_up_to_selection", with_stats=True)
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fup-match", "map", "Map")
+    harness.pump(300)
+    original = feature_up_page._widgets_picker._pick_items_dialog
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        harness.check(
+            page._fup_params.get("match_stats"),
+            "the fixture starts with saved counts",
+        )
+        # Selecting the same To files again keeps the counts.
+        feature_up_page._widgets_picker._pick_items_dialog = (
+            lambda *args, **kwargs: ["cells.tiff"]
+        )
+        feature_up_page._fup_select_files(ctx, page, "to")
+        harness.eq(len(page._fup_params.get("matches") or {}), 1)
+        harness.check(
+            page._fup_params.get("match_stats"),
+            "an unchanged To selection keeps the pairings and counts",
+        )
+
+        # Removing it drops the pairing, its counts and the row's display.
+        feature_up_page._widgets_picker._pick_items_dialog = (
+            lambda *args, **kwargs: []
+        )
+        feature_up_page._fup_select_files(ctx, page, "to")
+        harness.eq(page._fup_params.get("matches"), {})
+        harness.eq(page._fup_params.get("match_stats"), {})
+        table = page._fup_match_table
+        harness.eq(table.cellWidget(0, 1).currentData(), None)
+        harness.eq(
+            [table.item(0, col).text() for col in (2, 3, 4, 5)],
+            ["", "", "", ""],
+            "the row no longer shows counts for a removed To file",
+        )
+    finally:
+        feature_up_page._widgets_picker._pick_items_dialog = original
+        harness.close_window(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

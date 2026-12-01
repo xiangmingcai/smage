@@ -3,6 +3,18 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.8.3 — 2026-12-01
+
+- **Map**: drag a row in the **Channels to map** table to change the order of
+  the new columns; they are written to the To files and offered downstream in
+  that order.
+- Changing the Data files selection keeps what is still valid: a From file
+  that stays selected keeps its pairing and key counts, and adding To files
+  only adds dropdown options. Deselecting a To file clears the pairings (and
+  counts) that pointed at it.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.8.2 — 2026-12-01
 
 - **Map** separates the two steps: **Match** only pairs the From and To files
