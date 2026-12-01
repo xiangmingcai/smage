@@ -26,7 +26,11 @@ import harness  # noqa: E402
 import _e2e_helpers as e2e  # noqa: E402
 
 from smage.modules.gating import page as gating_page  # noqa: E402
-from smage.core.gates import _gate_mask  # noqa: E402
+from smage.core.gates import (  # noqa: E402
+    _gate_group_id,
+    _gate_mask,
+    _resolve_gates_for_file,
+)
 from smage.widgets.gate_editor import editor as _gate_editor  # noqa: E402
 from smage.widgets.gate_editor.canvas import _GatePolygonROI  # noqa: E402
 from smage.widgets.plot_axes import _gate_roi_pens  # noqa: E402
@@ -896,6 +900,142 @@ def copy_paste() -> None:
         new_child = page._gating_gates[3]
         harness.eq(new_child["parent"], new_root["id"],
                    "the pasted branch keeps its structure")
+    finally:
+        _close(window)
+
+
+@harness.case("mod.gating.copy_paste_per_file", "L4", "gating",
+              tags=("fast",))
+def copy_paste_per_file() -> None:
+    """Copy/paste keeps per-file gates and every file's own shape."""
+    task = harness.task_def("gating", task_id="g-1", name="Gating")
+    project = harness.new_project(
+        "gating_copy_per_file", rows=120, tasks=[task]
+    )
+    first = project.data_dir / "case.parquet"
+    e2e.add_parquet(project, "second", pd.read_parquet(first))
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("g-1", "gating", "Gating")
+    harness.pump(450)
+    page = window.tabs.currentWidget()
+    _select_all_files(window._ctx, page)
+    try:
+        ctx = window._ctx
+        files = list(page._gating_files)
+        harness.check(len(files) >= 2, f"two files selected: {files}")
+        parquet_a, parquet_b = files[0], files[1]
+        gating_page._gating_add_gate(ctx, page, "range", (0.0, 5.0))
+        gate = page._gating_gates[0]
+        group = _gate_group_id(gate)
+        gating_page._gating_toggle_per_file(ctx, page, 0)
+        harness.check(group in page._gating_per_file)
+
+        # Give each file its own shape.
+        page._gating_preview["file"] = parquet_a
+        gating_page._gating_apply_geometry(
+            ctx, page, gate, {"x1": 1.0, "x2": 2.0}
+        )
+        page._gating_preview["file"] = parquet_b
+        gating_page._gating_apply_geometry(
+            ctx, page, gate, {"x1": 7.0, "x2": 9.0}
+        )
+        page._gating_preview["file"] = parquet_a
+        expected = {
+            parquet_a: {"x1": 1.0, "x2": 2.0},
+            parquet_b: {"x1": 7.0, "x2": 9.0},
+        }
+        harness.eq(page._gating_per_file[group], expected)
+
+        # Copy gate → paste: the copy is per-file with every file's shape.
+        gating_page._gating_copy_gate(ctx, page, 0)
+        clipboard = ctx._gating_clipboard_gate
+        harness.check(
+            isinstance(clipboard, dict),
+            "the clipboard carries the per-file data",
+        )
+        harness.eq(set(clipboard["per_file"]), {group})
+        gating_page._gating_paste_gate(ctx, page, None)
+        harness.eq(len(page._gating_gates), 2)
+        pasted = page._gating_gates[1]
+        pasted_group = _gate_group_id(pasted)
+        harness.check(pasted["id"] != gate["id"])
+        harness.check(
+            pasted_group in page._gating_per_file,
+            "the pasted gate is a per-file gate",
+        )
+        harness.eq(
+            page._gating_per_file[pasted_group], expected,
+            "every file's own shape is copied",
+        )
+        harness.eq(
+            (pasted["x1"], pasted["x2"]), (0.0, 5.0),
+            "the shared geometry is copied as well",
+        )
+        for file_key, geometry in expected.items():
+            resolved = _resolve_gates_for_file(
+                [pasted], page._gating_per_file, file_key
+            )[0]
+            harness.eq(
+                (resolved["x1"], resolved["x2"]),
+                (geometry["x1"], geometry["x2"]),
+                f"{file_key} keeps its own shape",
+            )
+
+        # A branch: every gate's per-file data follows its new group id.
+        gating_page._gating_paste_gate(ctx, page, 0)  # child of the first gate
+        child = page._gating_gates[2]
+        harness.eq(child["parent"], gate["id"])
+        child_group = _gate_group_id(child)
+        harness.check(child_group in page._gating_per_file)
+        page._gating_preview["file"] = parquet_a
+        gating_page._gating_apply_geometry(
+            ctx, page, child, {"x1": 3.0, "x2": 4.0}
+        )
+        gating_page._gating_copy_branch(ctx, page, 0)
+        branch = ctx._gating_clipboard_branch
+        harness.eq(set(branch["per_file"]), {group, child_group})
+        before = len(page._gating_gates)
+        gating_page._gating_paste_branch(ctx, page, None)
+        harness.eq(len(page._gating_gates), before + 2)
+        new_parent = page._gating_gates[-2]
+        new_child = page._gating_gates[-1]
+        harness.eq(new_child["parent"], new_parent["id"])
+        harness.eq(
+            page._gating_per_file[_gate_group_id(new_parent)], expected
+        )
+        child_expected = dict(expected)
+        child_expected[parquet_a] = {"x1": 3.0, "x2": 4.0}
+        harness.eq(
+            page._gating_per_file[_gate_group_id(new_child)], child_expected
+        )
+
+        # The switch alone survives a paste, even with no diverged file yet.
+        gating_page._gating_add_gate(ctx, page, "range", (1.0, 2.0))
+        idx = len(page._gating_gates) - 1
+        gating_page._gating_toggle_per_file(ctx, page, idx)
+        empty_group = _gate_group_id(page._gating_gates[idx])
+        harness.eq(page._gating_per_file[empty_group], {})
+        gating_page._gating_copy_gate(ctx, page, idx)
+        gating_page._gating_paste_gate(ctx, page, None)
+        new_empty = _gate_group_id(page._gating_gates[-1])
+        harness.check(
+            new_empty in page._gating_per_file,
+            "the per-file switch survives the paste",
+        )
+        harness.eq(page._gating_per_file[new_empty], {})
+
+        # The remapped group ids are what the saved store holds.
+        gating_page._gating_save_now(ctx, page)
+        payload = json.loads(
+            (project.path / "Module" / "g-1" / "gates.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        harness.check(
+            pasted_group in payload["per_file"],
+            "the pasted per-file gate is saved",
+        )
     finally:
         _close(window)
 

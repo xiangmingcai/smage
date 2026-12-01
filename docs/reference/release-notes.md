@@ -3,6 +3,21 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.8.5 — 2026-12-01
+
+- **Figure** image plots open the colour picker immediately: a channel's
+  histogram is now sampled in the background instead of reading the whole
+  column when a table cell is clicked. Clicking another cell of the same
+  channel does not read again, and **Auto set** is enabled when the
+  distribution is ready.
+- Image plots no longer show a black grid when zoomed in past 1:1; the
+  deep-zoom raster grid is never finer than one pixel (this also fixes the
+  Gating subset image view).
+- **Gating** Copy gate / Copy branch keep per-file gates, and Paste gate /
+  Paste branch restore the per-file switch and every file's own shape.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.8.4 — 2026-12-01
 
 - **Map**: the Match table has a check column; **Calculate** processes only

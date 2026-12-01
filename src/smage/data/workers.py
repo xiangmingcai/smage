@@ -789,7 +789,13 @@ class _ColumnSampleWorker:
             except queue.Empty:
                 continue
             try:
-                res = self._compute(*req)
+                # Sampling runs on a worker thread while the UI thread is in
+                # Qt C++ code with the GIL released; a cyclic GC pass here
+                # could finalise PySide wrappers under it (see gc_guard).
+                from smage.core.gc_guard import _defer_gc
+
+                with _defer_gc():
+                    res = self._compute(*req)
             except Exception as exc:  # noqa: BLE001
                 res = (req[0], None, f"Could not read the values: {exc}")
             self._res_q.put(res)

@@ -60,6 +60,10 @@ from smage.core.gates import (
     _gate_chain,
     _gate_needed_columns,
 )
+from smage.core.pipeline import (
+    _pipeline_dependencies,
+    _rename_applies,
+)
 from smage.core.scale_math import (
     _apply_scale_transforms,
     _forward_scale_value,
@@ -100,6 +104,7 @@ from smage.data import columns as _data_columns
 from smage.data import files as _data_files
 from smage.data import sampling as _data_sampling
 from smage.data import stores as _data_stores
+from smage.data.workers import _ColumnSampleWorker
 from smage.widgets import colormap as _widgets_colormap
 from smage.widgets import panels as _widgets_panels
 from smage.widgets import picker as _widgets_picker
@@ -730,9 +735,22 @@ def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     page._fig_filter_timer = QTimer(ctx.host)
     page._fig_filter_timer.setInterval(100)
     page._fig_filter_timer.timeout.connect(
-        lambda: _figure_image_filter_on_timer(ctx, page)
+        lambda: _figure_page_tick(ctx, page)
     )
     page._fig_filter_timer.start()
+    # Channel histograms are sampled in the background: reading a full image
+    # column synchronously when the user clicked a table cell made the colour
+    # picker wait for it.
+    worker = _ColumnSampleWorker()
+    page._fig_hist_worker = worker
+    # A page can go away without the Close button (project switch, window
+    # close); stop its worker then too, so no thread outlives its page.
+    page.destroyed.connect(lambda *_: worker.stop())
+    page._fig_hist_cache = {}
+    page._fig_hist_pending = {}
+    page._fig_hist_view = None
+    page._fig_hist_sync_key = None
+    page._fig_hist_revision = int(getattr(ctx, "_stages_revision", 0))
     canvas_view.enter_callback = lambda: _figure_toggle_break(ctx, page, page._fig_selected)
     canvas_view.delete_callback = lambda: _figure_delete_selected(ctx, page)
     canvas_view.unfocus_callback = lambda: _figure_unfocus(ctx, page)
@@ -893,6 +911,14 @@ def _figure_close(ctx, page) -> None:
         if reply != QMessageBox.StandardButton.Yes:
             return
         page._fig_task_def["params"] = page._fig_snapshot
+    timer = getattr(page, "_fig_filter_timer", None)
+    if timer is not None:
+        timer.stop()
+    worker = getattr(page, "_fig_hist_worker", None)
+    if worker is not None:
+        worker.stop()
+    page._fig_hist_view = None
+    page._fig_hist_sync_key = None
     ctx._close_module_page(page)
 
 
@@ -1748,6 +1774,233 @@ def _figure_image_filter_on_timer(ctx, page) -> None:
             )
 
 
+# A channel histogram only needs its shape and percentiles, so a few hundred
+# thousand sampled rows are enough — and reading them costs milliseconds even
+# on a very large image, unlike the full column the old synchronous path read.
+_FIG_HIST_ROWS = 400_000
+_FIG_HIST_CACHE_LIMIT = 8
+
+
+def _figure_page_tick(ctx, page) -> None:
+    """One timer tick: poll the image-filter and channel-histogram workers."""
+    _figure_image_filter_on_timer(ctx, page)
+    _figure_hist_poll(ctx, page)
+
+
+def _figure_hist_key(ctx, task_id, parquet_path, channel) -> tuple:
+    """Cache key for one channel's sampled distribution."""
+    return (
+        str(parquet_path), str(channel), str(task_id),
+        int(getattr(ctx, "_stages_revision", 0)),
+    )
+
+
+def _figure_hist_source_name(ctx, task_id, parquet_path, channel) -> str:
+    """The stored column behind a downstream (possibly renamed) name."""
+    name = channel
+    for stage in reversed(_data_columns._column_rename_stages(ctx, task_id)):
+        if not _rename_applies(stage, parquet_path):
+            continue
+        reverse = {v: k for k, v in (stage.get("map") or {}).items()}
+        name = reverse.get(name, name)
+    return name
+
+
+def _figure_hist_generated_source(ctx, task_id, parquet_path, name):
+    """(read path, column) of a generated channel stored in its own parquet.
+
+    Unmix, Map, Gate2Col, Region (table), Dimension Reduction, Cluster and
+    Data Clean columns are row-aligned columns of a companion parquet, so
+    their distribution can be sampled there directly.
+    """
+    if not task_id:
+        return None
+    getters = (
+        ctx._unmix_applied_columns,
+        ctx._feature_up_applied_columns,
+        ctx._gate2col_applied_columns,
+        ctx._region_table_applied_columns,
+        ctx._dimred_applied_columns,
+        ctx._cluster_applied_columns,
+        ctx._dc_applied_columns,
+    )
+    for getter in getters:
+        try:
+            records = getter(task_id, parquet_path) or {}
+        except Exception:  # noqa: BLE001
+            continue
+        rec = records.get(name)
+        if not isinstance(rec, dict):
+            continue
+        path = rec.get("parquet")
+        if not path:
+            continue
+        return str(path), str(rec.get("channel") or name)
+    return None
+
+
+def _figure_hist_source(ctx, task_id, parquet_path, channel):
+    """How to sample a channel's distribution, or None when it cannot be.
+
+    Returns ``(read path, columns, stages, names, min_batch)``. Only channels
+    whose whole pipeline can be read from one parquet are accepted; anything
+    else (Segmentation / Region masks) falls back to the exact read, which
+    the caller delays so it never blocks a click.
+    """
+    import pyarrow.parquet as pq
+
+    if not parquet_path or not channel:
+        return None
+    stages = list(ctx._map_stages(task_id, parquet_path=parquet_path) or [])
+    needed = _pipeline_dependencies(stages, [channel], parquet_path)
+    needed.discard(None)
+    if not needed:
+        return None
+    # A banded sample must span every image row, for the Illumination stage
+    # in particular: the pattern is position-dependent.
+    min_batch = 1
+    try:
+        entry = ctx._ensure_image_index(parquet_path)
+        manifest = (entry or {}).get("manifest") or {}
+        width = (
+            float(manifest.get("xmax", 0.0))
+            - float(manifest.get("xmin", 0.0)) + 1.0
+        )
+        if width > 0:
+            min_batch = max(1, int(width))
+    except Exception:  # noqa: BLE001
+        min_batch = 1
+    stored = _figure_hist_source_name(ctx, task_id, parquet_path, channel)
+    generated = _figure_hist_generated_source(
+        ctx, task_id, parquet_path, stored
+    )
+    if generated is not None:
+        read_path, column = generated
+        try:
+            available = set(pq.ParquetFile(read_path).schema.names)
+        except Exception:  # noqa: BLE001
+            return None
+        if column not in available or not needed <= available:
+            return None
+        return read_path, sorted(needed), stages, [channel], min_batch
+    base = set(ctx._column_index.get(ctx._rel_data_key(parquet_path), []))
+    if not base:
+        try:
+            base = set(pq.ParquetFile(parquet_path).schema.names)
+        except Exception:  # noqa: BLE001
+            return None
+    if not needed <= base:
+        return None
+    return parquet_path, sorted(needed), stages, [channel], min_batch
+
+
+def _figure_hist_update(ctx, page, view, task_id, parquet_path, channel) -> str:
+    """Resolve one histogram view from the cache, worker or deferred read.
+
+    Returns ``"ready"`` (the view was drawn from the cache), ``"pending"``
+    (the worker will fill it) or ``"deferred"`` (an exact read that runs in
+    the poll tick, never inside a click handler).
+    """
+    key = _figure_hist_key(ctx, task_id, parquet_path, channel)
+    view["key"] = key
+    view["task_id"] = task_id
+    view["parquet"] = parquet_path
+    view["channel"] = channel
+    cache = page._fig_hist_cache
+    if key in cache:
+        _figure_hist_apply_view(view, cache[key])
+        return "ready"
+    if key in page._fig_hist_pending:
+        return "pending"
+    if page._fig_hist_sync_key == key:
+        return "deferred"
+    try:
+        source = _figure_hist_source(ctx, task_id, parquet_path, channel)
+    except Exception:  # noqa: BLE001 - a click must never fail on this
+        source = None
+    if source is None:
+        page._fig_hist_sync_key = key
+        return "deferred"
+    read_path, columns, stages, names, min_batch = source
+    page._fig_hist_pending[key] = channel
+    page._fig_hist_worker.request(
+        key, read_path, columns, stages, names, parquet_path,
+        max_rows=_FIG_HIST_ROWS, method="spread",
+        max_groups=16, min_batch=min_batch,
+    )
+    return "pending"
+
+
+def _figure_hist_apply_view(view, values) -> None:
+    """Draw a finished distribution into the current settings panel."""
+    apply = (view or {}).get("apply")
+    if apply is None:
+        return
+    try:
+        apply(values)
+    except RuntimeError:
+        # The settings panel was rebuilt; its widgets are gone.
+        pass
+
+
+def _figure_hist_poll(ctx, page) -> None:
+    """Collect sampled distributions and run deferred exact reads."""
+    import numpy as np
+
+    worker = getattr(page, "_fig_hist_worker", None)
+    if worker is None:
+        return
+    revision = int(getattr(ctx, "_stages_revision", 0))
+    if getattr(page, "_fig_hist_revision", revision) != revision:
+        # Upstream data changed: every cached distribution is outdated.
+        page._fig_hist_revision = revision
+        page._fig_hist_cache.clear()
+        page._fig_hist_pending.clear()
+        page._fig_hist_sync_key = None
+        page._fig_hist_view = None
+    cache = page._fig_hist_cache
+    pending = page._fig_hist_pending
+    view = page._fig_hist_view
+    for key, values, _error in worker.poll():
+        channel = pending.pop(key, None)
+        if channel is None:
+            continue  # a request that was dropped (panel changed or reset)
+        if values is not None and channel in values:
+            array = np.asarray(values[channel], dtype="float64")
+        else:
+            array = np.empty(0, dtype="float64")
+        cache[key] = array
+        while len(cache) > _FIG_HIST_CACHE_LIMIT:
+            cache.pop(next(iter(cache)))
+        if view is not None and view.get("key") == key:
+            _figure_hist_apply_view(view, array)
+    deferred = page._fig_hist_sync_key
+    if deferred is None:
+        return
+    if view is None or view.get("key") != deferred:
+        # The panel no longer asks for this channel.
+        page._fig_hist_sync_key = None
+        return
+    if QApplication.activeModalWidget() is not None:
+        # A colour picker is open: never block it with the exact read.
+        return
+    page._fig_hist_sync_key = None
+    try:
+        values = ctx._figure_channel_values(
+            view.get("task_id"), view.get("parquet"), view.get("channel")
+        )
+        array = (
+            np.asarray(values, dtype="float64")
+            if values is not None else np.empty(0, dtype="float64")
+        )
+    except Exception:  # noqa: BLE001
+        array = np.empty(0, dtype="float64")
+    cache[deferred] = array
+    while len(cache) > _FIG_HIST_CACHE_LIMIT:
+        cache.pop(next(iter(cache)))
+    _figure_hist_apply_view(view, array)
+
+
 def _figure_draw_colored_scatter(ctx, plot_widget, x, y, values, cmap, size: float=4, px_mode: bool=True, solid_color=None, point_colors=None) -> None:
     """Draw points colored by `values`, normalized through the colormap.
 
@@ -2008,6 +2261,11 @@ def _figure_refresh_all(ctx, page) -> None:
     # Gate definitions may have changed upstream; drop cached image filters.
     ctx._image_filter_cache = {}
     ctx._image_filter_pending = {}
+    # Channel distributions come from upstream data too.
+    page._fig_hist_cache.clear()
+    page._fig_hist_pending.clear()
+    page._fig_hist_sync_key = None
+    page._fig_hist_view = None
     for i, card in enumerate(page._fig_cards):
         if i < len(page._fig_plots):
             plot_widget = card.plot_widget()
@@ -2181,6 +2439,10 @@ def _figure_plot_pan_end(ctx, page) -> bool:
 
 def _figure_rebuild_settings(ctx, page) -> None:
     """Rebuild the right-hand settings panel for the current selection."""
+    # The panel that owns the current histogram view is about to be
+    # destroyed: a late worker result must not touch its widgets.
+    page._fig_hist_view = None
+    page._fig_hist_sync_key = None
     if len(page._fig_selected) > 1:
         _figure_rebuild_settings_multi(ctx, page)
     else:
@@ -2290,6 +2552,7 @@ def _figure_rebuild_settings_single(ctx, page) -> None:
                     _figure_apply_change(ctx, page, index, plot_dict),
                 ),
                 task_id=page._fig_task_id,
+                hist_owner=page,
             )
 
     if plot_dict.get("type") == "histogram":

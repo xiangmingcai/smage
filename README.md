@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.8.4`; modules and
+> **Status:** early development. The current release is `0.8.5`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,16 +17,14 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.8.4
+## What's new in 0.8.5
 
-- **Map** rows have a **check column**: **Calculate** processes only the
-  checked rows. Shift-click selects a range, the header box selects or clears
-  all rows, and the selection is saved with the module.
-- **Map** has a **Status** column — `Not calculated`, `Up to date`,
-  `Outdated - regenerate`, `No To file` — computed in the background when the
-  module opens and after edits, so hundreds of large files stay responsive.
-- Dragging a row in **Channels to map** no longer loses the channel name and
-  no longer stalls on modules with many To files.
+- **Figure** image plots open the colour picker immediately: the channel
+  histogram is sampled in the background instead of reading the whole
+  channel column on click.
+- Image plots no longer show a black grid when zoomed in past 1:1.
+- **Gating** Copy gate / Copy branch keep per-file gates, and Paste
+  restores every file's own shape.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -70,7 +68,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.8.4 was released. Use a **Python 3.11** environment
+were current when Smage 0.8.5 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

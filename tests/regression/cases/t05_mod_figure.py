@@ -588,6 +588,76 @@ def image_cursor_readout() -> None:
         _close(window)
 
 
+@harness.case("mod.figure.image_deep_zoom", "L4", "figure", tags=("fast",))
+def image_deep_zoom_raster() -> None:
+    """Zooming past 1:1 samples one pixel per cell (no black grid)."""
+    figure = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, parquet = e2e.image_project("figure_deep_zoom", tasks=[figure])
+    window = harness.new_window()
+    harness.open_project(window, project)
+    try:
+        ctx = window._ctx
+        manifest = ctx._ensure_image_index(parquet)["manifest"]
+        # Inside one bright square: every pixel there is 200, so a cell
+        # without a sample would show up as the black 0 of the old grid.
+        bbox = (5.3, 9.7, 5.3, 9.7)
+        for spacing in (0.9, 0.25, 0.05):
+            chan, rect, _frac = ctx._image_raster_raw(
+                parquet, manifest, bbox, "Channel 1", spacing=spacing
+            )
+            harness.check(chan is not None, f"raster at spacing {spacing}")
+            harness.eq(
+                int((np.asarray(chan) == 0).sum()), 0,
+                f"no empty cells at spacing {spacing}",
+            )
+            harness.eq(
+                (rect.x(), rect.y(), rect.width(), rect.height()),
+                (5.0, 5.0, 5.0, 5.0),
+                "the raster is snapped to whole pixels",
+            )
+    finally:
+        _close(window)
+
+
+@harness.case("mod.figure.image_histogram", "L4", "figure", tags=("fast",))
+def image_layer_histogram() -> None:
+    """The channel histogram is sampled in the background, never on click."""
+    figure = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, parquet = e2e.image_project("figure_histogram", tasks=[figure])
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fig-1", "figure", "Figure")
+    harness.pump(350)
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.pump(300)
+        view = page._fig_hist_view
+        harness.check(view is not None, "the panel asks for a distribution")
+        key = view.get("key")
+        harness.check(key is not None, "the view has a cache key")
+        harness.wait_for(
+            lambda: key in page._fig_hist_cache, timeout=20,
+            message="the sampled histogram",
+        )
+        values = np.asarray(page._fig_hist_cache[key], dtype="float64")
+        # The 32×32 test image is read in full (below the sample size):
+        # two 5×5 squares of 200 on a zero background.
+        harness.eq(values.size, 32 * 32, "the whole channel was sampled")
+        harness.eq(int((values == 200.0).sum()), 50, "both squares are present")
+        source = _figure_page._figure_hist_source(
+            ctx, page._fig_task_id, parquet, "Channel 1"
+        )
+        harness.check(source is not None, "the channel resolves to a sample")
+        harness.check(
+            source[0] == parquet,
+            "a base channel is sampled from its own parquet",
+        )
+    finally:
+        _close(window)
+
+
 @harness.case("mod.figure.duplicate_delete", "L4", "figure", tags=("fast",))
 def duplicate_delete() -> None:
     window, _project, page = _open("figure_dup")
@@ -1046,6 +1116,12 @@ def colour_swatch_tooltip_stays_light() -> None:
         button = buttons[0]
         QToolTip.showText(QPoint(10, 10), button.toolTip(), button)
         QApplication.processEvents()
+        # Enumerating every widget allocates a PySide wrapper per widget; a
+        # cyclic collection triggered inside that C++ call would finalise the
+        # settings panels of earlier cases at an unsafe moment (a native heap
+        # crash seen in parallel suite runs). Collect at a controlled point.
+        import gc as _gc
+        _gc.collect()
         tip = next(
             (
                 child for child in QApplication.allWidgets()

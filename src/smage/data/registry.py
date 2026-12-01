@@ -61,6 +61,7 @@ _TARGETS = {
     "_figure_display_toggles": ("smage.widgets.plot.renderer", "_figure_display_toggles"),
     "_figure_draw_colored_scatter": ("smage.modules.figure.page", "_figure_draw_colored_scatter"),
     "_figure_filter_mask": ("smage.modules.figure.page", "_figure_filter_mask"),
+    "_figure_hist_update": ("smage.modules.figure.page", "_figure_hist_update"),
     "_figure_fit_all": ("smage.widgets.plot.renderer", "_figure_fit_all"),
     "_figure_image_filter_error": ("smage.modules.figure.page", "_figure_image_filter_error"),
     "_figure_image_layer_settings": ("smage.widgets.plot.renderer", "_figure_image_layer_settings"),

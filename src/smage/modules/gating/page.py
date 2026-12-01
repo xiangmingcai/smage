@@ -2575,13 +2575,17 @@ def _gating_tree_context_menu(ctx, page, pos) -> None:
         )
         menu.addAction(copy_branch)
     paste_gate = QAction("Paste gate", menu)
-    paste_gate.setEnabled(bool(getattr(ctx, "_gating_clipboard_gate", None)))
+    paste_gate.setEnabled(bool(_gating_clipboard_parts(
+        getattr(ctx, "_gating_clipboard_gate", None)
+    )[0]))
     paste_gate.triggered.connect(
         lambda _=False: _gating_paste_gate(ctx, page, idx)
     )
     menu.addAction(paste_gate)
     paste_branch = QAction("Paste branch", menu)
-    paste_branch.setEnabled(bool(getattr(ctx, "_gating_clipboard_branch", None)))
+    paste_branch.setEnabled(bool(_gating_clipboard_parts(
+        getattr(ctx, "_gating_clipboard_branch", None)
+    )[0]))
     paste_branch.triggered.connect(
         lambda _=False: _gating_paste_branch(ctx, page, idx)
     )
@@ -2716,11 +2720,36 @@ def _gating_unify_gate(ctx, page, idx) -> None:
     _gating_rebuild_tree(ctx, page)
 
 
-def _gating_copy_nodes(ctx, page, ids) -> list:
-    """Deep-copy the gates whose id is in `ids` (kept in tree order)."""
-    return [
+def _gating_clipboard_parts(clipboard) -> tuple[list, dict]:
+    """(nodes, per-file overrides) of a clipboard payload.
+
+    Older in-memory clipboards were a bare list of gates; treating them as
+    "no per-file data" keeps a paste from an older format working.
+    """
+    if isinstance(clipboard, dict):
+        return (
+            list(clipboard.get("nodes") or []),
+            dict(clipboard.get("per_file") or {}),
+        )
+    return list(clipboard or []), {}
+
+
+def _gating_copy_nodes(ctx, page, ids) -> dict:
+    """Deep-copy the gates whose id is in `ids` (kept in tree order).
+
+    Per-file geometry overrides travel with the gates: the pasted copy keeps
+    each file's own shape instead of falling back to the shared one.  A group
+    whose per-file switch is on but has no diverged file yet (an empty
+    override map) is copied too, so the switch itself survives the paste.
+    """
+    nodes = [
         copy.deepcopy(g) for g in page._gating_gates if g.get("id") in ids
     ]
+    per_file = {}
+    for group in {_gate_group_id(g) for g in nodes}:
+        if group in (page._gating_per_file or {}):
+            per_file[group] = copy.deepcopy(page._gating_per_file[group])
+    return {"nodes": nodes, "per_file": per_file}
 
 
 def _gating_collect_single(ctx, page, gate) -> set:
@@ -2779,8 +2808,9 @@ def _gating_copy_branch(ctx, page, idx) -> None:
     ctx.statusBar().showMessage("Branch copied")
 
 
-def _gating_paste_nodes(ctx, page, nodes, paste_parent_id) -> int:
-    """Append copied `nodes` as children of `paste_parent_id`; return count."""
+def _gating_paste_nodes(ctx, page, clipboard, paste_parent_id) -> int:
+    """Append copied nodes as children of `paste_parent_id`; return count."""
+    nodes, per_file = _gating_clipboard_parts(clipboard)
     if not nodes:
         return 0
     nodes = copy.deepcopy(nodes)
@@ -2805,18 +2835,28 @@ def _gating_paste_nodes(ctx, page, nodes, paste_parent_id) -> int:
             gid = g.get(key)
             if gid in group_map:
                 g[key] = group_map[gid]
+    # Per-file geometry follows the copied gates to their new group ids.  The
+    # destination must support per-file editing (the Gating module does; the
+    # Unmix preview's embedded editor does not) — transferring overrides
+    # there would show one shape but store edits in the shared geometry.
+    if getattr(page, "_gating_uses_store", False):
+        for old_group, overrides in per_file.items():
+            new_group = group_map.get(old_group) or id_map.get(old_group)
+            if not new_group:
+                continue
+            page._gating_per_file[new_group] = copy.deepcopy(overrides)
     page._gating_gates.extend(nodes)
     return len(nodes)
 
 
 def _gating_paste_gate(ctx, page, idx) -> None:
-    nodes = getattr(ctx, "_gating_clipboard_gate", None)
+    clipboard = getattr(ctx, "_gating_clipboard_gate", None)
     parent_id = (
         page._gating_gates[idx]["id"]
         if isinstance(idx, int) and 0 <= idx < len(page._gating_gates)
         else None
     )
-    count = _gating_paste_nodes(ctx, page, nodes, parent_id)
+    count = _gating_paste_nodes(ctx, page, clipboard, parent_id)
     if count:
         _gating_reload_rois(ctx, page)
         _gating_update_roi_visibility(ctx, page)
@@ -2825,13 +2865,13 @@ def _gating_paste_gate(ctx, page, idx) -> None:
 
 
 def _gating_paste_branch(ctx, page, idx) -> None:
-    nodes = getattr(ctx, "_gating_clipboard_branch", None)
+    clipboard = getattr(ctx, "_gating_clipboard_branch", None)
     parent_id = (
         page._gating_gates[idx]["id"]
         if isinstance(idx, int) and 0 <= idx < len(page._gating_gates)
         else None
     )
-    count = _gating_paste_nodes(ctx, page, nodes, parent_id)
+    count = _gating_paste_nodes(ctx, page, clipboard, parent_id)
     if count:
         _gating_reload_rois(ctx, page)
         _gating_update_roi_visibility(ctx, page)

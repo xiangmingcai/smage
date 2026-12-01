@@ -28,6 +28,12 @@ def _image_raster_raw(ctx, parquet_path, manifest, bbox, channel, mask_ent=None,
     screen pixel (`spacing` in data units), so an intermediate zoom does not
     build a full-resolution array.  `want_coords` fills `coords_out` with
     per-cell x/y means, which position-dependent stages need.
+
+    The sampling grid is never finer than one image pixel: below 1:1 a cell
+    no longer contains a pixel centre, would be left at 0 and drawn as a
+    black line — the "black grid" that appears when zooming deep into an
+    image.  The bbox is snapped to whole-pixel bounds, so every cell covers
+    whole pixels and stays registered with the data coordinates.
     """
     import numpy as np
     import pyarrow.parquet as pq
@@ -45,6 +51,15 @@ def _image_raster_raw(ctx, parquet_path, manifest, bbox, channel, mask_ent=None,
             return None, None, None
         wanted = [channel] if channel else []
     x0, x1, y0, y1 = bbox
+    # Never let the sampling grid get finer than one pixel (below 1:1 the
+    # cells fall between pixel centres, hold no sample and are drawn as the
+    # black grid), and snap the bbox to whole pixels so every cell covers
+    # whole pixels and stays registered with the data coordinates.
+    step = max(1.0, float(spacing))
+    x0 = float(math.floor(x0))
+    y0 = float(math.floor(y0))
+    x1 = float(math.ceil(x1))
+    y1 = float(math.ceil(y1))
     cols = list(dict.fromkeys(["x", "y"] + wanted))
     filters = [("y", ">=", y0), ("y", "<=", y1), ("x", ">=", x0), ("x", "<=", x1)]
     try:
@@ -81,7 +96,6 @@ def _image_raster_raw(ctx, parquet_path, manifest, bbox, channel, mask_ent=None,
         v = df[channel].to_numpy(dtype="float64")
     else:
         v = np.ones(len(df))
-    step = max(float(spacing), 1e-12)
     nbx = _raw_cell_count(x1 - x0, step)
     nby = _raw_cell_count(y1 - y0, step)
     bi = np.clip(

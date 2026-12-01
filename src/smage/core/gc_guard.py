@@ -15,17 +15,31 @@ operation finished, when Qt is not in the middle of building an item.
 from __future__ import annotations
 
 import gc
+import threading
 from contextlib import contextmanager
+
+# ``gc.disable`` is process-wide, so the guard is reference-counted: a nested
+# block (another thread, or a call made from a worker) must not re-enable the
+# collector while an outer block is still running.
+_lock = threading.Lock()
+_depth = 0
+_was_enabled = True
 
 
 @contextmanager
 def _defer_gc():
     """Do not let the cyclic GC run inside the enclosed block."""
-    enabled = gc.isenabled()
-    if enabled:
-        gc.disable()
+    global _depth, _was_enabled
+    with _lock:
+        if _depth == 0:
+            _was_enabled = gc.isenabled()
+            if _was_enabled:
+                gc.disable()
+        _depth += 1
     try:
         yield
     finally:
-        if enabled:
-            gc.enable()
+        with _lock:
+            _depth -= 1
+            if _depth == 0 and _was_enabled:
+                gc.enable()

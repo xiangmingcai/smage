@@ -4,6 +4,31 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.8.5] — 2026-12-01
+
+### Fixed
+
+- **Figure** image plots no longer stall before the colour picker opens:
+  clicking a channel's colour swatch (or any other cell of the Channels
+  table) used to read the whole channel column first to build its histogram.
+  The histogram is now sampled in the background and drawn when ready, so the
+  picker opens immediately; clicking another cell of the channel already
+  shown does not read again, and **Auto set** is enabled once the
+  distribution has arrived.
+- **Figure** image plots no longer show a black grid when zoomed in past
+  1:1. The deep-zoom raster grid is never finer than one image pixel and is
+  aligned to whole-pixel bounds, so every cell holds a pixel instead of being
+  left at the black 0. This also fixes the Gating subset image view.
+- **Gating** Copy gate and Copy branch keep per-file gates: the per-file
+  switch and every file's own shape are copied, and Paste gate / Paste
+  branch attach them to the new gate ids.
+
+### Changed
+
+- The background channel sampler and the histogram drawing keep the cyclic
+  GC out of Qt work, like the other pyqtgraph paths on Windows, and a Figure
+  page stops its sampler when the page goes away without the Close button.
+
 ## [0.8.4] — 2026-12-01
 
 ### Added

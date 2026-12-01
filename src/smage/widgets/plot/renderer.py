@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from smage.core.formatting import _format_level, _round_level
+from smage.core.gc_guard import _defer_gc
 from smage.core.image_ops import _pool_mask
 from smage.core.pipeline import (
     _evaluate_stages, _pipeline_touches, _rename_applies, _stages_after,
@@ -1318,7 +1319,7 @@ def _figure_apply_display_options(ctx, plot_dict: dict, plot_widget) -> None:
         plot_item.setTitle(None)
 
 
-def _figure_scatter_color_settings(ctx, layout, plot_dict, plot_widget, columns, enabled, on_change, on_rebuild, task_id=None) -> None:
+def _figure_scatter_color_settings(ctx, layout, plot_dict, plot_widget, columns, enabled, on_change, on_rebuild, task_id=None, hist_owner=None) -> None:
     """Build + wire color mode/param, palette/solid, and point-size rows.
 
     Shared by the Figure and Scaling scatter settings panels.
@@ -1326,7 +1327,7 @@ def _figure_scatter_color_settings(ctx, layout, plot_dict, plot_widget, columns,
     if plot_dict.get("type") == "image":
         ctx._figure_image_layer_settings(
             layout, plot_dict, columns, enabled, on_change, on_rebuild,
-            task_id=task_id,
+            task_id=task_id, hist_owner=hist_owner,
         )
         return
 
@@ -1680,7 +1681,7 @@ def _figure_attach_legend(ctx, plot_widget):
     return widget
 
 
-def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_change, on_rebuild, task_id=None) -> None:
+def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_change, on_rebuild, task_id=None, hist_owner=None) -> None:
     """Build the image channel table (show / parameter / colour / min / max / name)."""
     layout.addWidget(QLabel("Channels"))
     table = QTableWidget()
@@ -1730,7 +1731,7 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
 
     rec = ctx._figure_record(plot_dict.get("file"))
     parquet_path = rec.get("parquet") if rec else None
-    hist_state = {"row": None, "values": None}
+    hist_state = {"row": None, "values": None, "loading": False}
 
     hist_plot = pg.PlotWidget()
     hist_plot.setBackground(_plot_background())
@@ -1744,7 +1745,8 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
 
     auto_btn = QPushButton("Auto set")
     auto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-    auto_btn.setEnabled(enabled)
+    # Enabled once a distribution is available (it needs the percentiles).
+    auto_btn.setEnabled(False)
     auto_btn.setToolTip(
         "Set Min/Max to the channel's 0.5% and 99.5% percentiles"
     )
@@ -1756,43 +1758,108 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
     reset_btn.setToolTip("Set Min/Max to the channel's full data range")
     layout.addWidget(reset_btn)
 
+    def draw_histogram(channel, configs, values) -> None:
+        """Draw one distribution in the mini plot (both paths end up here)."""
+        hist_state["loading"] = False
+        if values is not None:
+            values = np.asarray(values, dtype="float64")
+            # Generated image outputs leave NaN outside their objects (and
+            # a sampled read keeps them); they must not reach np.histogram.
+            values = values[np.isfinite(values)]
+        # Building the plot item allocates many Qt objects; a cyclic GC pass
+        # must not finalise other PySide wrappers in the middle of that (see
+        # smage.core.gc_guard). This is also why the draw runs off the click
+        # handler: the worker result arrives from the poll timer.
+        with _defer_gc():
+            if values is None or values.size == 0:
+                hist_plot.clear()
+                hist_plot.setTitle(
+                    f"{channel} — no values", color="#5a6673", size="8pt"
+                )
+                auto_btn.setEnabled(False)
+                return
+            # Levels are display units; the stored data itself is unscaled.
+            values = _apply_scale_transforms(values, configs)
+            hist_state["values"] = values
+            hist, edges = np.histogram(values, bins=200)
+            hist_plot.clear()
+            hist_plot.plot(
+                edges, hist, stepMode="center",
+                fillLevel=0, brush=(90, 140, 220, 120),
+                pen=pg.mkPen((50, 90, 160), width=1),
+            )
+            hist_plot.setTitle(str(channel), color="#5a6673", size="8pt")
+            auto_btn.setEnabled(enabled)
+
     def update_histogram(row) -> None:
         layers = _figure_image_layers(plot_dict)
         if row < 0 or row >= len(layers):
             hist_plot.clear()
             hist_state["row"] = None
             hist_state["values"] = None
+            hist_state["loading"] = False
+            if hist_owner is not None:
+                hist_owner._fig_hist_view = None
+            return
+        # Clicking a colour button or a drop-down makes that cell current
+        # before the click is delivered; switching between cells of the
+        # channel already shown must not start another read.
+        if hist_state["row"] == row and (
+            hist_state["values"] is not None or hist_state["loading"]
+        ):
             return
         channel = layers[row].get("parameter")
         hist_state["row"] = row
         hist_state["values"] = None
+        hist_state["loading"] = False
         configs = ctx._figure_axis_scale_configs(
             task_id, parquet_path, channel
         )
-        hist_plot.getPlotItem().setAxisItems({
-            "bottom": (
-                _make_original_axis(configs) if configs
-                else pg.AxisItem("bottom")
-            ),
-        })
+        with _defer_gc():
+            hist_plot.getPlotItem().setAxisItems({
+                "bottom": (
+                    _make_original_axis(configs) if configs
+                    else pg.AxisItem("bottom")
+                ),
+            })
         if not channel or parquet_path is None:
             hist_plot.clear()
+            hist_state["row"] = None
             return
-        values = ctx._figure_channel_values(task_id, parquet_path, channel)
-        if values is None or values.size == 0:
-            hist_plot.clear()
+        if hist_owner is None:
+            # Other modules keep the exact synchronous read.
+            values = ctx._figure_channel_values(
+                task_id, parquet_path, channel
+            )
+            draw_histogram(channel, configs, values)
             return
-        # Levels are display units; the stored data itself is unscaled.
-        values = _apply_scale_transforms(values, configs)
-        hist_state["values"] = values
-        hist, edges = np.histogram(values, bins=200)
-        hist_plot.clear()
-        hist_plot.plot(
-            edges, hist, stepMode="center",
-            fillLevel=0, brush=(90, 140, 220, 120),
-            pen=pg.mkPen((50, 90, 160), width=1),
+        # The Figure page samples the distribution in the background: the
+        # click returns at once and the colour picker opens immediately.
+        view = {
+            "row": row,
+            "channel": channel,
+            "apply": (
+                lambda values, _ch=channel, _cf=configs:
+                draw_histogram(_ch, _cf, values)
+            ),
+        }
+        hist_owner._fig_hist_view = view
+        status = ctx._figure_hist_update(
+            hist_owner, view, task_id, parquet_path, channel
         )
-        hist_plot.setTitle(str(channel), color="#5a6673", size="8pt")
+        if status == "ready":
+            return
+        hist_state["loading"] = True
+        hist_plot.clear()
+        hist_plot.setTitle(
+            f"{channel} — loading histogram…", color="#5a6673", size="8pt"
+        )
+        if status == "deferred":
+            # An exact read that runs after any open dialog closes.
+            hist_plot.setTitle(
+                f"{channel} — histogram loads shortly…",
+                color="#5a6673", size="8pt",
+            )
 
     def on_auto_set(_=False) -> None:
         layers = _figure_image_layers(plot_dict)

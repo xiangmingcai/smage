@@ -2,13 +2,12 @@
 
 ## Highlights
 
-- **Map**: the Match table has a check column — **Calculate** processes only
-  the checked rows (Shift-click selects a range, the header box selects all),
-  and a new **Status** column shows whether each row's output is up to date.
-- Statuses are computed in the background when the module opens and after
-  edits, so hundreds of large files stay responsive.
-- Dragging a row in **Channels to map** no longer loses the channel name and
-  no longer stalls on modules with many To files.
+- **Figure** image plots open the colour picker immediately: a channel's
+  histogram is sampled in the background instead of reading the whole column
+  when a table cell is clicked. **Auto set** is enabled once it is ready.
+- Image plots no longer show a black grid when zoomed in past 1:1.
+- **Gating** Copy gate / Copy branch keep per-file gates, and Paste gate /
+  Paste branch restore the per-file switch and every file's own shape.
 
 ## Downloads
 
