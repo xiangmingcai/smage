@@ -90,6 +90,7 @@ def _build_feature_up_page(ctx, name: str, task_def: dict, locked: bool) -> QWid
     params.setdefault("key_from", None)
     params.setdefault("key_to", None)
     params.setdefault("matches", {})
+    params.setdefault("match_stats", {})
     params.setdefault("features", [])
     params.setdefault("outputs", {})
     params.setdefault("log", [])
@@ -103,6 +104,14 @@ def _build_feature_up_page(ctx, name: str, task_def: dict, locked: bool) -> QWid
     page._fup_log_lines = list(params.get("log") or [])
     page._fup_running = False
     page._fup_cancel = False
+    # Background matching: pairs the files and reads the two key columns off
+    # the UI thread, one file at a time.
+    page._fup_match_running = False
+    page._fup_match_cancel = False
+    page._fup_match_token = 0
+    page._fup_match_queue = None
+    page._fup_match_thread = None
+    page._fup_match_timer = None
     save_btn.clicked.connect(lambda _=False: ctx._fup_save_now(page))
 
     content = QWidget()
@@ -236,11 +245,22 @@ def _fup_files_panel(ctx, page) -> QWidget:
     lay.addWidget(match_btn)
     page._fup_match_btn = match_btn
 
+    cancel_btn = QPushButton("Cancel matching")
+    cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    cancel_btn.setEnabled(False)
+    cancel_btn.setToolTip(
+        "Stop after the file being matched now; the rows finished so far "
+        "are kept."
+    )
+    lay.addWidget(cancel_btn)
+    page._fup_match_cancel_btn = cancel_btn
+
     lay.addStretch()
 
     from_btn.clicked.connect(lambda _=False: _fup_select_files(ctx, page, "from"))
     to_btn.clicked.connect(lambda _=False: _fup_select_files(ctx, page, "to"))
     match_btn.clicked.connect(lambda _=False: _fup_match(ctx, page))
+    cancel_btn.clicked.connect(lambda _=False: _fup_cancel_match(ctx, page))
     key_from.currentIndexChanged.connect(lambda _=0: _fup_on_key(ctx, page, "from"))
     key_to.currentIndexChanged.connect(lambda _=0: _fup_on_key(ctx, page, "to"))
     return panel
@@ -270,7 +290,8 @@ def _fup_match_panel(ctx, page) -> QWidget:
     hint = QLabel(
         "From/To keys = distinct key values in each file. "
         "From only / To only = values present in one file but missing in the "
-        "other (ideally both 0)."
+        "other (ideally both 0). Match fills these counts in the background, "
+        "one file at a time, and they are saved with the module."
     )
     hint.setWordWrap(True)
     hint.setStyleSheet("color: #6b7785;")
@@ -386,7 +407,12 @@ def _fup_on_key(ctx, page, which) -> None:
     combo = getattr(page, f"_fup_key_{which}", None)
     if combo is None:
         return
-    params[f"key_{which}"] = combo.currentData()
+    new_key = combo.currentData()
+    if new_key != params.get(f"key_{which}"):
+        # Counts saved for the previous key column no longer describe the
+        # pairing; they are recomputed by the next Match (or row change).
+        params["match_stats"] = {}
+    params[f"key_{which}"] = new_key
     _fup_mark_dirty(ctx, page)
     _fup_rebuild_matches(ctx, page)
 
@@ -402,6 +428,15 @@ def _fup_select_files(ctx, page, which) -> None:
     if chosen is None:
         return
     page._fup_params[key] = [by_name[n] for n in chosen if n in by_name]
+    if key == "from_files":
+        # Pairings and their statistics only exist for a selected From file.
+        keep = set(page._fup_params[key])
+        for name in ("matches", "match_stats"):
+            page._fup_params[name] = {
+                path: value
+                for path, value in (page._fup_params.get(name) or {}).items()
+                if path in keep
+            }
     _fup_refresh_files(ctx, page)
     _fup_mark_dirty(ctx, page)
 
@@ -540,8 +575,8 @@ def _fup_name_match(from_core: str, to_core: str) -> int:
     return len(short) if long[len(short)] in "_-. " else 0
 
 
-def _fup_default_to(ctx, page, from_path):
-    """Default pairing: the To file sharing the longest name prefix with it.
+def _fup_pair_for(ctx, task_id, from_path, to_files):
+    """The To file sharing the longest name prefix with `from_path`.
 
     Imported files are stored as ``data/<hash>.parquet``, so the stored file
     stem says nothing about the sample. Match on the user-visible names
@@ -551,13 +586,13 @@ def _fup_default_to(ctx, page, from_path):
     into a feature table). The closest name wins, so ``raw_sample`` prefers
     ``raw_sample_Mask`` over a shorter, unrelated prefix.
     """
-    from_core = _fup_display_core(ctx, from_path, page._fup_task_id)
+    from_core = _fup_display_core(ctx, from_path, task_id)
     best = None
     best_key = None
-    for to_path in page._fup_params.get("to_files") or []:
+    for to_path in to_files:
         if str(to_path) == str(from_path):
             continue
-        to_core = _fup_display_core(ctx, to_path, page._fup_task_id)
+        to_core = _fup_display_core(ctx, to_path, task_id)
         score = _fup_name_match(from_core, to_core)
         if not score:
             continue
@@ -569,7 +604,53 @@ def _fup_default_to(ctx, page, from_path):
     return best
 
 
+def _fup_default_to(ctx, page, from_path):
+    """Pair one From file with its To file (see `_fup_pair_for`)."""
+    return _fup_pair_for(
+        ctx, page._fup_task_id, from_path,
+        page._fup_params.get("to_files") or [],
+    )
+
+
+def _fup_match_stats(ctx, task_id, from_path, to_path, key_from, key_to):
+    """Key statistics of one From/To pair, or raise ValueError.
+
+    Reading the two key columns is the slow part of matching, so this runs
+    in the background worker (see `_fup_match_bg`).
+    """
+    import pandas as pd
+
+    for side, path in (("From", from_path), ("To", to_path)):
+        if not Path(str(path)).is_file():
+            raise ValueError(
+                f"The {side} file is not on disk: {path}. Re-run the module "
+                "that produced it, or select another file."
+            )
+    fv = _fup_key_values(ctx, task_id, from_path, key_from)
+    if fv is None:
+        raise ValueError(f"Column '{key_from}' could not be read from the From file")
+    tv = _fup_key_values(ctx, task_id, to_path, key_to)
+    if tv is None:
+        raise ValueError(f"Column '{key_to}' could not be read from the To file")
+    fv = pd.Series(fv).dropna()
+    tv = pd.Series(tv).dropna()
+    fset = set(fv.unique().tolist())
+    tset = set(tv.unique().tolist())
+    return {
+        "to": to_path,
+        "key_from": key_from,
+        "key_to": key_to,
+        "from_keys": int(len(fset)),
+        "to_keys": int(len(tset)),
+        "from_only": int(len(fset - tset)),
+        "to_only": int(len(tset - fset)),
+    }
+
+
 def _fup_match(ctx, page) -> None:
+    """Match every From file in the background (pairs + key statistics)."""
+    if getattr(page, "_fup_match_running", False):
+        return
     params = page._fup_params
     if not params.get("from_files"):
         QMessageBox.warning(ctx.host, "Match", "Select at least one From file.")
@@ -590,21 +671,235 @@ def _fup_match(ctx, page) -> None:
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-    from_files = params.get("from_files") or []
-    matches = {}
-    for from_path in from_files:
-        to_path = _fup_default_to(ctx, page, from_path)
-        if to_path is not None:
-            matches[from_path] = to_path
-    params["matches"] = matches
-    _fup_rebuild_matches(ctx, page)
-    _fup_mark_dirty(ctx, page)
-    if matches:
+    _fup_start_match(ctx, page)
+
+
+def _fup_start_match(ctx, page, single=None) -> None:
+    """Run the matching worker, for every From file or for one pairing.
+
+    A bulk run pairs each From file, then reads both key columns to fill the
+    statistics; both steps happen off the UI thread so hundreds of large
+    files do not freeze the window.  `single` is ``(from_path, to_path)`` for
+    the statistics of one manually chosen row.
+    """
+    params = page._fup_params
+    old_timer = getattr(page, "_fup_match_timer", None)
+    if old_timer is not None:
+        old_timer.stop()
+        page._fup_match_timer = None
+    page._fup_match_token += 1
+    token = page._fup_match_token
+    page._fup_match_cancel = False
+    page._fup_match_running = True
+    button = getattr(page, "_fup_match_btn", None)
+    if button is not None:
+        button.setEnabled(False)
+    cancel = getattr(page, "_fup_match_cancel_btn", None)
+    if cancel is not None:
+        cancel.setEnabled(not page._fup_locked)
+    q = queue.Queue()
+    page._fup_match_queue = q
+    page._fup_match_thread = threading.Thread(
+        target=_fup_match_bg,
+        args=(
+            ctx, page, q, token,
+            list(params.get("from_files") or []),
+            list(params.get("to_files") or []),
+            params.get("key_from"), params.get("key_to"),
+            single,
+        ),
+        daemon=True,
+    )
+    page._fup_match_thread.start()
+    timer = QTimer(ctx.host)
+    timer.setInterval(100)
+    timer.timeout.connect(lambda: _fup_poll_match(ctx, page))
+    timer.start()
+    page._fup_match_timer = timer
+    if single is None:
+        total = len(params.get("from_files") or [])
+        _fup_log(ctx, page, f"Matching {total} file(s)…")
+        ctx.statusBar().showMessage(f"Matching {total} file(s)…", 0)
+
+
+def _fup_cancel_match(ctx, page) -> None:
+    """Stop a running match after the file being processed now."""
+    if not getattr(page, "_fup_match_running", False):
+        return
+    page._fup_match_cancel = True
+    cancel = getattr(page, "_fup_match_cancel_btn", None)
+    if cancel is not None:
+        cancel.setEnabled(False)
+    _fup_log(ctx, page, "Stopping matching after the current file…")
+
+
+def _fup_match_bg(ctx, page, q, token, from_files, to_files,
+                  key_from, key_to, single=None) -> None:
+    """Pair files and read the key columns off the UI thread, one by one."""
+    if single is not None:
+        from_path, to_path = single
+        _fup_match_one(ctx, page, q, token, -1, 0, from_path, to_path,
+                       key_from, key_to)
+        q.put(("done", token, 0, 0, 1, True))
+        return
+    total = len(from_files)
+    matched = 0
+    failed = 0
+    try:
+        for index, from_path in enumerate(from_files):
+            if getattr(page, "_fup_match_cancel", False):
+                q.put(("log", f"Matching stopped after {index} of {total} file(s)."))
+                break
+            to_path = _fup_pair_for(ctx, page._fup_task_id, from_path, to_files)
+            if not to_path:
+                q.put(("row", token, index, total, from_path, None, None,
+                       "no To file name matches"))
+                failed += 1
+                continue
+            if _fup_match_one(ctx, page, q, token, index, total, from_path,
+                              to_path, key_from, key_to):
+                matched += 1
+            else:
+                failed += 1
+    except Exception as exc:  # noqa: BLE001 - the UI must hear about it
+        q.put(("log", f"Matching failed: {exc}"))
+        failed += 1
+    q.put(("done", token, matched, failed, total, False))
+
+
+def _fup_match_one(ctx, page, q, token, index, total, from_path, to_path,
+                   key_from, key_to) -> bool:
+    """Compute one pairing's statistics and queue the row result."""
+    try:
+        stats = _fup_match_stats(
+            ctx, page._fup_task_id, from_path, to_path, key_from, key_to
+        )
+    except Exception as exc:  # noqa: BLE001 - show it on the row and in the log
+        q.put(("row", token, index, total, from_path, to_path, None, str(exc)))
+        return False
+    q.put(("row", token, index, total, from_path, to_path, stats, ""))
+    return True
+
+
+def _fup_poll_match(ctx, page) -> None:
+    """Apply finished match rows to the table and the log."""
+    from shiboken6 import isValid
+
+    q = getattr(page, "_fup_match_queue", None)
+    if q is None:
+        return
+    if not isValid(page):
+        # The module was closed while the worker was still running.
+        timer = getattr(page, "_fup_match_timer", None)
+        if timer is not None:
+            timer.stop()
+            page._fup_match_timer = None
+        page._fup_match_queue = None
+        return
+    token = getattr(page, "_fup_match_token", 0)
+    finished = False
+    while True:
+        try:
+            message = q.get_nowait()
+        except queue.Empty:
+            break
+        kind = message[0]
+        if kind == "log":
+            if token == page._fup_match_token:
+                _fup_log(ctx, page, message[1])
+        elif kind == "row":
+            _, row_token, index, total, from_path, to_path, stats, error = message
+            if row_token != page._fup_match_token:
+                continue  # a newer match run superseded this one
+            _fup_apply_match_row(
+                ctx, page, index, total, from_path, to_path, stats, error
+            )
+        elif kind == "done":
+            _, row_token, matched, failed, total, single = message
+            if row_token != page._fup_match_token:
+                continue
+            _fup_finish_match(ctx, page, matched, failed, total, single)
+            finished = True
+    if finished:
+        timer = getattr(page, "_fup_match_timer", None)
+        if timer is not None:
+            timer.stop()
+            page._fup_match_timer = None
+        page._fup_match_queue = None
+
+
+def _fup_apply_match_row(ctx, page, index, total, from_path, to_path,
+                         stats, error) -> None:
+    """Store one pairing + statistics and update its table row and log."""
+    params = page._fup_params
+    matches = params.setdefault("matches", {})
+    stats_map = params.setdefault("match_stats", {})
+    if to_path:
+        matches[from_path] = to_path
+        stats_map[from_path] = stats if stats else {
+            "to": to_path,
+            "key_from": params.get("key_from"),
+            "key_to": params.get("key_to"),
+            "error": str(error or "the key columns could not be read"),
+        }
+    else:
+        matches.pop(from_path, None)
+        stats_map.pop(from_path, None)
+    row = None
+    if index >= 0:
+        row = index
+    else:
+        from_files = params.get("from_files") or []
+        if from_path in from_files:
+            row = from_files.index(from_path)
+    if row is not None:
+        table = getattr(page, "_fup_match_table", None)
+        combo = table.cellWidget(row, 1) if table is not None else None
+        if combo is not None and hasattr(combo, "set_value"):
+            combo.set_value(to_path)
+        _fup_fill_match_stats(ctx, page, row, from_path, to_path)
+
+    prefix = f"{index + 1}/{total} — " if index >= 0 else ""
+    if index >= 0:
+        ctx.statusBar().showMessage(f"Matching {index + 1}/{total}…", 0)
+    from_name = _data_naming._comp_file_name(ctx, from_path, page._fup_task_id)
+    if not to_path:
+        _fup_log(ctx, page, f"{prefix}{from_name}: no To file name matches")
+    elif error:
+        to_name = _data_naming._comp_file_name(ctx, to_path, page._fup_task_id)
+        _fup_log(ctx, page, f"{prefix}{from_name} → {to_name}: {error}")
+    else:
+        to_name = _data_naming._comp_file_name(ctx, to_path, page._fup_task_id)
+        shared = int(stats.get("from_keys") or 0) - int(
+            stats.get("from_only") or 0
+        )
         _fup_log(
             ctx, page,
-            f"Matched {len(matches)} of {len(from_files)} From file(s).",
+            f"{prefix}Matched {from_name} → {to_name} "
+            f"({stats.get('from_keys', 0)} keys, {shared} shared)",
         )
-    else:
+
+
+def _fup_finish_match(ctx, page, matched, failed, total, single) -> None:
+    """Leave the running state and summarise a bulk match."""
+    stopped = bool(getattr(page, "_fup_match_cancel", False))
+    page._fup_match_running = False
+    page._fup_match_cancel = False
+    button = getattr(page, "_fup_match_btn", None)
+    if button is not None:
+        button.setEnabled(not page._fup_locked)
+    cancel = getattr(page, "_fup_match_cancel_btn", None)
+    if cancel is not None:
+        cancel.setEnabled(False)
+    _fup_mark_dirty(ctx, page)
+    if single:
+        return
+    summary = f"Matched {matched} of {total} file(s)."
+    if failed:
+        summary += f" {failed} row(s) need attention — see the log."
+    _fup_log(ctx, page, summary)
+    ctx.statusBar().showMessage(summary, 8000)
+    if matched == 0 and total and not stopped:
         message = (
             "No From file name matches a To file name.\n\n"
             "Names pair when one is the other plus a suffix at a separator "
@@ -644,73 +939,67 @@ def _fup_key_values(ctx, task_id, parquet_path, key):
     return None
 
 
-def _fup_fill_match_stats(ctx, page, row, from_path, to_path) -> None:
-    import pandas as pd
+def _fup_saved_match_stats(params, from_path, to_path):
+    """The saved key statistics of one pairing, or None when out of date."""
+    if not from_path or not to_path:
+        return None
+    entry = (params.get("match_stats") or {}).get(str(from_path))
+    if not isinstance(entry, dict):
+        return None
+    if str(entry.get("to")) != str(to_path):
+        return None
+    if entry.get("key_from") != params.get("key_from"):
+        return None
+    if entry.get("key_to") != params.get("key_to"):
+        return None
+    return entry
 
+
+def _fup_stat_item(text, bad=False, tooltip=None) -> QTableWidgetItem:
+    item = QTableWidgetItem(text)
+    item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+    if bad:
+        item.setForeground(QColor("#c0392b"))
+    if tooltip:
+        item.setToolTip(tooltip)
+    return item
+
+
+def _fup_fill_match_stats(ctx, page, row, from_path, to_path) -> None:
+    """Show one row's saved statistics — no file is read here.
+
+    The counts are computed by the background matcher and stored in the
+    module parameters, so reopening a project shows the same table without
+    touching the source files.
+    """
     table = getattr(page, "_fup_match_table", None)
     if table is None:
         return
-    for col in range(2, 6):
-        table.setItem(row, col, QTableWidgetItem(""))
-    params = page._fup_params
-    key_from = params.get("key_from")
-    key_to = params.get("key_to")
-    if not from_path or not to_path or not key_from or not key_to:
+    if not from_path or not to_path:
+        for col in range(2, 6):
+            table.setItem(row, col, _fup_stat_item(""))
         return
-
-    def unavailable(missing, key, reason=None):
-        for col in (2, 3):
-            item = QTableWidgetItem("—")
-            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            item.setToolTip(
-                reason
-                or f"Column '{key}' could not be read from the {missing} file"
-            )
-            table.setItem(row, col, item)
-
-    for side, path in (("From", from_path), ("To", to_path)):
-        if not Path(str(path)).is_file():
-            unavailable(
-                side, "",
-                f"The {side} file is not on disk:\n{path}\n\n"
-                "Re-run the module that produced it, or select another file.",
-            )
-            return
-
-    try:
-        fv = _fup_key_values(ctx, page._fup_task_id, from_path, key_from)
-        if fv is None:
-            unavailable("From", key_from)
-            return
-        tv = _fup_key_values(ctx, page._fup_task_id, to_path, key_to)
-        if tv is None:
-            unavailable("To", key_to)
-            return
-        fv = pd.Series(fv).dropna()
-        tv = pd.Series(tv).dropna()
-        fu = fv.nunique()
-        tu = tv.nunique()
-        fset = set(fv.unique().tolist())
-        tset = set(tv.unique().tolist())
-        fonly = len(fset - tset)
-        tonly = len(tset - fset)
-        items = {
-            2: (str(fu), False),
-            3: (str(tu), False),
-            4: (str(fonly), fonly > 0),
-            5: (str(tonly), tonly > 0),
-        }
-        for col, (text, bad) in items.items():
-            item = QTableWidgetItem(text)
-            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            if bad:
-                item.setForeground(QColor("#c0392b"))
-            table.setItem(row, col, item)
-    except Exception as exc:  # noqa: BLE001
-        _debug_log(f"feature up match stats failed: {exc!r}")
-        unavailable("selected", key_from)
+    entry = _fup_saved_match_stats(page._fup_params, from_path, to_path)
+    if entry is None or entry.get("error") or entry.get("from_keys") is None:
+        reason = (entry or {}).get("error") or (
+            "Click Match, or pick the To file again, to read the key columns "
+            "and fill these counts."
+        )
+        for col in range(2, 6):
+            table.setItem(row, col, _fup_stat_item("—", tooltip=reason))
+        return
+    values = (
+        (2, entry.get("from_keys"), False),
+        (3, entry.get("to_keys"), False),
+        (4, entry.get("from_only"), int(entry.get("from_only") or 0) > 0),
+        (5, entry.get("to_only"), int(entry.get("to_only") or 0) > 0),
+    )
+    for col, value, bad in values:
+        table.setItem(
+            row, col,
+            _fup_stat_item("—" if value is None else str(value), bad=bad),
+        )
 
 
 def _fup_rebuild_match_row(ctx, page, row) -> None:
@@ -724,6 +1013,64 @@ def _fup_rebuild_match_row(ctx, page, row) -> None:
     _fup_fill_match_stats(ctx, page, row, from_path, to_path)
 
 
+class _LazyMatchCombo(_NoWheelComboBox):
+    """To-file picker that fills its list the first time it is opened.
+
+    A match over hundreds of files builds a row per From file; filling every
+    row's combo with the whole To list (hundreds of items each) was a large
+    part of the freeze.  Only the current pairing is stored up front.
+    """
+
+    def __init__(self, options, current=None, parent=None):
+        super().__init__(parent)
+        self._options = list(options)  # [(label, path)]
+        self._populated = False
+        self._current = current
+        self._apply_current()
+
+    def _label_for(self, value) -> str:
+        for label, data in self._options:
+            if data == value:
+                return label
+        return ""
+
+    def _apply_current(self) -> None:
+        self.blockSignals(True)
+        self.clear()
+        if self._current is not None:
+            self.addItem(self._label_for(self._current) or str(self._current),
+                         self._current)
+            self.setCurrentIndex(0)
+        else:
+            self.addItem("", None)
+            self.setCurrentIndex(0)
+        self.blockSignals(False)
+
+    def set_value(self, value) -> None:
+        """Show `value` without a signal (the matcher sets rows itself)."""
+        self._current = value
+        if self._populated:
+            self.blockSignals(True)
+            idx = self.findData(value)
+            self.setCurrentIndex(max(0, idx))
+            self.blockSignals(False)
+        else:
+            self._apply_current()
+
+    def showPopup(self) -> None:  # noqa: N802 - Qt naming
+        if not self._populated:
+            self.blockSignals(True)
+            self.clear()
+            self.addItem("", None)
+            for label, data in self._options:
+                self.addItem(label, data)
+            idx = self.findData(self._current)
+            self.setCurrentIndex(max(0, idx))
+            self._populated = True
+            self.blockSignals(False)
+        super().showPopup()
+
+
 def _fup_rebuild_matches(ctx, page) -> None:
     table = getattr(page, "_fup_match_table", None)
     if table is None:
@@ -732,6 +1079,12 @@ def _fup_rebuild_matches(ctx, page) -> None:
     from_files = params.get("from_files") or []
     to_files = params.get("to_files") or []
     enabled = not page._fup_locked
+    to_options = []
+    for to_path in to_files:
+        label = _data_naming._comp_file_name(ctx, to_path, page._fup_task_id)
+        if not Path(str(to_path)).is_file():
+            label += "  (missing)"
+        to_options.append((label, to_path))
     table.blockSignals(True)
     table.setRowCount(0)
     table.setRowCount(len(from_files))
@@ -750,25 +1103,24 @@ def _fup_rebuild_matches(ctx, page) -> None:
             )
         table.setItem(i, 0, item)
 
-        combo = _NoWheelComboBox()
-        combo.addItem("", None)
-        for to_path in to_files:
-            label = _data_naming._comp_file_name(ctx, to_path, page._fup_task_id)
-            if not Path(str(to_path)).is_file():
-                label += "  (missing)"
-            combo.addItem(label, to_path)
         cur = (params.get("matches") or {}).get(from_path)
-        idx = combo.findData(cur)
-        combo.setCurrentIndex(max(0, idx))
+        combo = _LazyMatchCombo(to_options, cur)
         combo.setEnabled(enabled)
 
         def on_to(value, f=from_path, ri=i):
             matches = params.setdefault("matches", {})
+            stats = params.setdefault("match_stats", {})
             if value:
                 matches[f] = value
+                # The old counts belong to the previous To file.
+                stats.pop(f, None)
             else:
                 matches.pop(f, None)
-            _fup_rebuild_match_row(ctx, page, ri)
+                stats.pop(f, None)
+            _fup_fill_match_stats(ctx, page, ri, f, value)
+            if value and not page._fup_locked:
+                # Reading a large file's key column must not freeze the UI.
+                _fup_start_match(ctx, page, single=(f, value))
             _fup_mark_dirty(ctx, page)
 
         combo.currentIndexChanged.connect(
@@ -1151,6 +1503,17 @@ def _fup_close(ctx, page) -> None:
             return
         page._fup_cancel = True
         _fup_log(ctx, page, "Stopping after the current file…")
+        return
+    if getattr(page, "_fup_match_running", False):
+        reply = QMessageBox.question(
+            ctx.host, "Close Map",
+            "File matching is still running.\nStop it and close the module?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        page._fup_match_cancel = True
+        _fup_log(ctx, page, "Stopping matching after the current file…")
         return
     if getattr(page, "_fup_dirty", False):
         reply = QMessageBox.question(

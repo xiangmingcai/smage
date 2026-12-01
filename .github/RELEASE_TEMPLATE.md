@@ -2,17 +2,14 @@
 
 ## Highlights
 
-- **Feature Down** is now **Aggregation** and **Feature Up** is now **Map**
-  — in the workflow tree, the Add-module menu, module titles, docs and the
-  package. The icons are the same.
-- **Older projects upgrade on open**: the old task types and default module
-  names are renamed; your own module names, task ids, module folders and
-  saved outputs stay as they are, and the upgrade is written back to the
-  project immediately.
-- **Map** matches files in either direction: a feature table and its event
-  file pair by name whether the table is the From or the To side, so
-  channels can be mapped onto events and event channels into a feature
-  table. Names pair at a separator (`cells` ↔ `cells_Mask`, not `cells2`).
+- **Map** matches files in the background, one file at a time: each finished
+  file fills its row in the Match table and adds a log line, the status bar
+  follows the progress, and a new **Cancel matching** button stops after the
+  file being read.
+- The **Match table is saved with the module** — pairing and key counts — so
+  reopening a project shows it instantly without reading any source file.
+- The To-file dropdown loads its list only when opened, so modules with
+  hundreds of files no longer build hundreds of items per row.
 
 ## Downloads
 

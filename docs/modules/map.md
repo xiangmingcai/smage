@@ -28,8 +28,19 @@ events) and when it is the To side (mapping an event file's channels into a
 feature table). The closest name wins, and a genuinely different sample
 (`cells2`) is not paired with `cells`.
 
-Every pairing can be changed in the Match table, which also shows how many
-key values the two files share.
+Matching runs in the background, one file at a time. Each finished file's row
+is filled with its key counts and a line is added to the log
+(`Matched 12/240 — cells_Mask → cells.tiff (12,345 keys, 12,300 shared)`).
+**Cancel matching** stops after the file being read now; finished rows are
+kept. Picking a To file for one row by hand recomputes only that row, also in
+the background.
+
+The pairing and the key counts are **saved with the module**: reopening the
+project shows the same Match table without reading any source file. Rows whose
+counts are missing — an older project, or a row changed after the counts were
+made — show `—` until Match (or a new To choice) fills them. Every pairing can
+be changed in the Match table, which also shows how many key values the two
+files share.
 
 ## Output
 

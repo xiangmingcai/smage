@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.8.0`; modules and
+> **Status:** early development. The current release is `0.8.1`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,20 +17,17 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.8.0
+## What's new in 0.8.1
 
-- **Feature Down** is now **Aggregation** and **Feature Up** is now **Map**
-  — in the workflow tree, the Add-module menu, module titles, docs and the
-  package. The icons are the same.
-- **Older projects upgrade on open**: the old task types and default module
-  names are renamed; your own module names, task ids, module folders and
-  saved outputs stay as they are. The upgrade is written back to the project
-  immediately.
-- **Map** matches files in either direction: a feature table and its event
-  file pair by name whether the table is the From or the To side, so
-  channels can be mapped onto events *and* event channels into a feature
-  table. Names pair at a separator (`cells` ↔ `cells_Mask`, never
-  `cells2`), and the closest name wins.
+- **Map matches in the background**, one file at a time: each finished file
+  fills its row in the Match table and adds a log line, the status bar shows
+  the progress, and a new **Cancel matching** button stops after the file
+  being read. Editing one row re-reads only that row.
+- The **Match table is saved with the module** — pairing and key counts —
+  so reopening a project shows it instantly without reading source files.
+  Rows without saved counts show `—` until Match fills them.
+- The To-file dropdown loads its list only when opened, so modules with
+  hundreds of files no longer build hundreds of items per row.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -74,7 +71,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.8.0 was released. Use a **Python 3.11** environment
+were current when Smage 0.8.1 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

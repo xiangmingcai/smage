@@ -265,9 +265,18 @@ def match_uses_display_names() -> None:
             feature_up_page, information=QMessageBox.StandardButton.Ok
         ):
             feature_up_page._fup_match(ctx, page)
+            harness.wait_for(
+                lambda: not page._fup_match_running, timeout=30,
+                message="the background match",
+            )
         harness.eq(
             page._fup_params.get("matches", {}).get(str(from_path)),
             str(to_path),
+        )
+        stats = (page._fup_params.get("match_stats") or {}).get(str(from_path))
+        harness.check(
+            isinstance(stats, dict) and stats.get("from_keys") == 4,
+            f"the key statistics are stored: {stats}",
         )
 
         with harness.patch_dialogs(
@@ -314,6 +323,130 @@ def save_clears_dirty() -> None:
         harness.eq(task["params"]["key_from"], "cell")
     finally:
         _close(window)
+
+
+def _persisted_project(case_id: str, with_stats: bool = False):
+    """A Map project with one From/To pair, optionally pre-matched."""
+    project = harness.new_project(case_id, rows=4)
+    to_path = project.data_dir / "cells.parquet"
+    from_path = project.data_dir / "agg.parquet"
+    pd.DataFrame({
+        "cell": np.arange(1, 5, dtype="int32"),
+        "x": np.arange(1, 5, dtype="int32"),
+        "y": np.arange(1, 5, dtype="int32"),
+    }).to_parquet(to_path, index=False)
+    pd.DataFrame({
+        "cell": np.arange(1, 5, dtype="int32"),
+        "area": np.arange(1, 5, dtype="float64"),
+    }).to_parquet(from_path, index=False)
+    columns = project.load_columns()
+    columns[to_path.name] = ["cell", "x", "y"]
+    columns[from_path.name] = ["cell", "area"]
+    project.save_columns(columns)
+    project.workflow["tasks"][0]["params"]["processed"].extend([
+        {"name": "cells.tiff", "source": "C:/data/cells.tiff",
+         "parquet": str(to_path), "rows": 4},
+        {"name": "cells_Mask", "source": "C:/data/cells_Mask",
+         "parquet": str(from_path), "rows": 4},
+    ])
+    params = {
+        "from_files": [str(from_path)],
+        "to_files": [str(to_path)],
+        "key_from": "cell",
+        "key_to": "cell",
+        "features": [{"source": "area", "name": "area"}],
+    }
+    if with_stats:
+        params["matches"] = {str(from_path): str(to_path)}
+        params["match_stats"] = {str(from_path): {
+            "to": str(to_path), "key_from": "cell", "key_to": "cell",
+            "from_keys": 4, "to_keys": 4, "from_only": 0, "to_only": 0,
+        }}
+    task = harness.task_def(
+        "map", task_id="fup-match", name="Map", params=params
+    )
+    project.workflow["tasks"][0]["children"].append(task)
+    project.save()
+    return project
+
+
+@harness.case("mod.feature_up.match_persisted", "L4", "feature_up",
+              tags=("fast",))
+def match_table_is_saved() -> None:
+    """Reopening shows the saved match table without reading the files."""
+    project = _persisted_project("feature_up_persisted")
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fup-match", "map", "Map")
+    harness.pump(300)
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        with harness.patch_dialogs(
+            feature_up_page, information=QMessageBox.StandardButton.Ok
+        ):
+            feature_up_page._fup_match(ctx, page)
+            harness.wait_for(
+                lambda: not page._fup_match_running, timeout=30,
+                message="the background match",
+            )
+        feature_up_page._fup_save_now(ctx, page)
+    finally:
+        harness.close_window(window)
+
+    calls = []
+    original = feature_up_page._fup_key_values
+
+    def no_reads(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("the match table read a key column on open")
+
+    feature_up_page._fup_key_values = no_reads
+    window = harness.new_window()
+    try:
+        harness.open_project(window, project)
+        window._open_module("fup-match", "map", "Map")
+        harness.pump(300)
+        page = window.tabs.currentWidget()
+        table = page._fup_match_table
+        harness.eq(table.rowCount(), 1)
+        harness.eq(
+            [table.item(0, col).text() for col in (2, 3, 4, 5)],
+            ["4", "4", "0", "0"],
+            "the saved key counts are shown again",
+        )
+        harness.eq(calls, [], "opening the module did not read key columns")
+    finally:
+        feature_up_page._fup_key_values = original
+        harness.close_window(window)
+
+
+@harness.case("mod.feature_up.match_without_stats", "L4", "feature_up",
+              tags=("fast",))
+def match_without_stats() -> None:
+    """A project without saved counts shows '—' until the user matches."""
+    project = _persisted_project("feature_up_no_stats")
+    # An older project may carry the pairing but not the counts.
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["matches"] = {
+        str(project.data_dir / "agg.parquet"):
+            str(project.data_dir / "cells.parquet")
+    }
+    project.save()
+    window = harness.new_window()
+    try:
+        harness.open_project(window, project)
+        window._open_module("fup-match", "map", "Map")
+        harness.pump(300)
+        page = window.tabs.currentWidget()
+        table = page._fup_match_table
+        harness.eq(
+            [table.item(0, col).text() for col in (2, 3, 4, 5)],
+            ["—", "—", "—", "—"],
+            "missing counts are shown as unavailable, not recomputed",
+        )
+    finally:
+        harness.close_window(window)
 
 
 if __name__ == "__main__":

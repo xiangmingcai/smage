@@ -3,6 +3,19 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.8.1 — 2026-12-01
+
+- **Map** matches files in the background, one file at a time. Each finished
+  file fills its table row and adds a log line, the status bar shows the
+  progress, and **Cancel matching** stops after the file being read. A row
+  whose To file is picked by hand re-reads only that row.
+- The **Match table is saved with the module** (pairing and key counts), so
+  reopening a project shows it without reading any source file. Rows without
+  saved counts show `—` until Match fills them.
+- The To-file dropdown fills its list only when it is first opened.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.8.0 — 2026-11-30
 
 - **Feature Down** is renamed **Aggregation** and **Feature Up** is renamed

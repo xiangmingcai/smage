@@ -4,6 +4,25 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.8.1] — 2026-12-01
+
+### Changed
+
+- **Map** matches files in the background, one file at a time. Clicking
+  **Match** no longer freezes the window on hundreds of large files: each
+  finished file fills its table row and adds a log line
+  (`Matched 12/240 — cells_Mask → cells.tiff (12,345 keys, 12,300 shared)`),
+  the status bar follows the progress, and a new **Cancel matching** button
+  stops after the file being read. Picking a To file for one row re-reads
+  only that row, also in the background.
+- The **Match table is saved with the module**: the pairing and the key
+  counts are stored, so reopening a project shows the same table without
+  reading any source file. Rows without saved counts (an older project, or a
+  row whose To file or key column changed) show `—` until Match — or a new To
+  choice — fills them.
+- The To-file dropdown fills its list only when it is first opened, so a
+  module with hundreds of files no longer builds hundreds of items per row.
+
 ## [0.8.0] — 2026-11-30
 
 ### Changed
