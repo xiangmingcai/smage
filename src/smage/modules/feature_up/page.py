@@ -242,15 +242,30 @@ def _fup_files_panel(ctx, page) -> QWidget:
     match_btn = QPushButton("Match")
     match_btn.setCursor(Qt.CursorShape.PointingHandCursor)
     match_btn.setEnabled(not page._fup_locked)
+    match_btn.setToolTip(
+        "Pair every From file with a To file by their names. Nothing is read "
+        "from the files, so this is fast even for hundreds of them; run "
+        "Check key overlap to fill the key counts."
+    )
     lay.addWidget(match_btn)
     page._fup_match_btn = match_btn
 
-    cancel_btn = QPushButton("Cancel matching")
+    overlap_btn = QPushButton("Check key overlap")
+    overlap_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    overlap_btn.setEnabled(not page._fup_locked)
+    overlap_btn.setToolTip(
+        "Read both key columns of every matched pair and fill From keys / "
+        "To keys / From only / To only. Does not change the pairing."
+    )
+    lay.addWidget(overlap_btn)
+    page._fup_check_btn = overlap_btn
+
+    cancel_btn = QPushButton("Cancel")
     cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
     cancel_btn.setEnabled(False)
     cancel_btn.setToolTip(
-        "Stop after the file being matched now; the rows finished so far "
-        "are kept."
+        "Stop matching or the overlap check after the file being processed "
+        "now; the rows finished so far are kept."
     )
     lay.addWidget(cancel_btn)
     page._fup_match_cancel_btn = cancel_btn
@@ -260,6 +275,9 @@ def _fup_files_panel(ctx, page) -> QWidget:
     from_btn.clicked.connect(lambda _=False: _fup_select_files(ctx, page, "from"))
     to_btn.clicked.connect(lambda _=False: _fup_select_files(ctx, page, "to"))
     match_btn.clicked.connect(lambda _=False: _fup_match(ctx, page))
+    overlap_btn.clicked.connect(
+        lambda _=False: _fup_check_overlap(ctx, page)
+    )
     cancel_btn.clicked.connect(lambda _=False: _fup_cancel_match(ctx, page))
     key_from.currentIndexChanged.connect(lambda _=0: _fup_on_key(ctx, page, "from"))
     key_to.currentIndexChanged.connect(lambda _=0: _fup_on_key(ctx, page, "to"))
@@ -648,7 +666,30 @@ def _fup_match_stats(ctx, task_id, from_path, to_path, key_from, key_to):
 
 
 def _fup_match(ctx, page) -> None:
-    """Match every From file in the background (pairs + key statistics)."""
+    """Pair every From file with a To file by name (nothing is read)."""
+    if getattr(page, "_fup_match_running", False):
+        return
+    params = page._fup_params
+    if not params.get("from_files"):
+        QMessageBox.warning(ctx.host, "Match", "Select at least one From file.")
+        return
+    if not params.get("to_files"):
+        QMessageBox.warning(ctx.host, "Match", "Select at least one To file.")
+        return
+    if params.get("matches"):
+        reply = QMessageBox.question(
+            ctx.host, "Match",
+            "Re-matching will overwrite the current file pairing and clear "
+            "its key counts.\nContinue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+    _fup_start_match(ctx, page, mode="pair")
+
+
+def _fup_check_overlap(ctx, page) -> None:
+    """Read the key columns of every matched pair and fill the counts."""
     if getattr(page, "_fup_match_running", False):
         return
     params = page._fup_params
@@ -660,27 +701,40 @@ def _fup_match(ctx, page) -> None:
         return
     if not params.get("key_from") or not params.get("key_to"):
         QMessageBox.warning(
-            ctx.host, "Match", "Choose a key column for both From and To files."
+            ctx.host, "Check key overlap",
+            "Choose a key column for both From and To files.",
         )
         return
-    if params.get("matches"):
-        reply = QMessageBox.question(
-            ctx.host, "Match",
-            "Re-matching will overwrite the current file pairing.\nContinue?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    matches = params.get("matches") or {}
+    if not any(matches.get(path) for path in params.get("from_files") or []):
+        QMessageBox.information(
+            ctx.host, "Check key overlap",
+            "No From file has a matched To file yet.\n\nClick Match first, "
+            "then check the key overlap.",
         )
-        if reply != QMessageBox.StandardButton.Yes:
-            return
-    _fup_start_match(ctx, page)
+        return
+    _fup_start_match(ctx, page, mode="check")
 
 
-def _fup_start_match(ctx, page, single=None) -> None:
-    """Run the matching worker, for every From file or for one pairing.
+def _fup_set_match_buttons(page, running: bool) -> None:
+    """Enable/disable the Match / Check key overlap and Cancel buttons."""
+    locked = bool(getattr(page, "_fup_locked", False))
+    for attr in ("_fup_match_btn", "_fup_check_btn"):
+        button = getattr(page, attr, None)
+        if button is not None:
+            button.setEnabled(not locked and not running)
+    cancel = getattr(page, "_fup_match_cancel_btn", None)
+    if cancel is not None:
+        cancel.setEnabled(running and not locked)
 
-    A bulk run pairs each From file, then reads both key columns to fill the
-    statistics; both steps happen off the UI thread so hundreds of large
-    files do not freeze the window.  `single` is ``(from_path, to_path)`` for
-    the statistics of one manually chosen row.
+
+def _fup_start_match(ctx, page, single=None, mode="check") -> None:
+    """Run the matching worker off the UI thread.
+
+    ``mode="pair"`` pairs every From file by name without reading anything;
+    ``mode="check"`` reads the two key columns of every matched pair to fill
+    the counts; ``mode="row"`` does the same for one manually chosen row
+    (``single=(from_path, to_path)``).
     """
     params = page._fup_params
     old_timer = getattr(page, "_fup_match_timer", None)
@@ -691,12 +745,7 @@ def _fup_start_match(ctx, page, single=None) -> None:
     token = page._fup_match_token
     page._fup_match_cancel = False
     page._fup_match_running = True
-    button = getattr(page, "_fup_match_btn", None)
-    if button is not None:
-        button.setEnabled(False)
-    cancel = getattr(page, "_fup_match_cancel_btn", None)
-    if cancel is not None:
-        cancel.setEnabled(not page._fup_locked)
+    _fup_set_match_buttons(page, True)
     q = queue.Queue()
     page._fup_match_queue = q
     page._fup_match_thread = threading.Thread(
@@ -706,7 +755,7 @@ def _fup_start_match(ctx, page, single=None) -> None:
             list(params.get("from_files") or []),
             list(params.get("to_files") or []),
             params.get("key_from"), params.get("key_to"),
-            single,
+            dict(params.get("matches") or {}), single, mode,
         ),
         daemon=True,
     )
@@ -716,10 +765,12 @@ def _fup_start_match(ctx, page, single=None) -> None:
     timer.timeout.connect(lambda: _fup_poll_match(ctx, page))
     timer.start()
     page._fup_match_timer = timer
-    if single is None:
+    if mode != "row":
         total = len(params.get("from_files") or [])
-        _fup_log(ctx, page, f"Matching {total} file(s)…")
-        ctx.statusBar().showMessage(f"Matching {total} file(s)…", 0)
+        verb = ("Pairing" if mode == "pair"
+                else "Checking key overlap for")
+        _fup_log(ctx, page, f"{verb} {total} file(s)…")
+        ctx.statusBar().showMessage(f"{verb} {total} file(s)…", 0)
 
 
 def _fup_cancel_match(ctx, page) -> None:
@@ -730,31 +781,47 @@ def _fup_cancel_match(ctx, page) -> None:
     cancel = getattr(page, "_fup_match_cancel_btn", None)
     if cancel is not None:
         cancel.setEnabled(False)
-    _fup_log(ctx, page, "Stopping matching after the current file…")
+    _fup_log(ctx, page, "Stopping after the current file…")
 
 
-def _fup_match_bg(ctx, page, q, token, from_files, to_files,
-                  key_from, key_to, single=None) -> None:
-    """Pair files and read the key columns off the UI thread, one by one."""
-    if single is not None:
+def _fup_match_bg(ctx, page, q, token, from_files, to_files, key_from,
+                  key_to, matches, single=None, mode="check") -> None:
+    """Pair files or read their key columns off the UI thread, file by file."""
+    if mode == "row":
         from_path, to_path = single
         _fup_match_one(ctx, page, q, token, -1, 0, from_path, to_path,
                        key_from, key_to)
-        q.put(("done", token, 0, 0, 1, True))
+        q.put(("done", token, 0, 0, 0, 1, "row"))
         return
     total = len(from_files)
     matched = 0
     failed = 0
+    skipped = 0
     try:
         for index, from_path in enumerate(from_files):
             if getattr(page, "_fup_match_cancel", False):
-                q.put(("log", f"Matching stopped after {index} of {total} file(s)."))
+                q.put(("log",
+                       f"Matching stopped after {index} of {total} file(s)."))
                 break
-            to_path = _fup_pair_for(ctx, page._fup_task_id, from_path, to_files)
+            if mode == "pair":
+                to_path = _fup_pair_for(
+                    ctx, page._fup_task_id, from_path, to_files
+                )
+                if not to_path:
+                    q.put(("row", token, index, total, from_path, None,
+                           None, "no To file name matches", False))
+                    failed += 1
+                    continue
+                # Pairing only: no key column is read.
+                q.put(("row", token, index, total, from_path, to_path,
+                       None, "", False))
+                matched += 1
+                continue
+            # Overlap check: only pairs that already have a To file.
+            to_path = matches.get(from_path)
             if not to_path:
-                q.put(("row", token, index, total, from_path, None, None,
-                       "no To file name matches"))
-                failed += 1
+                q.put(("skip", token, index, total, from_path))
+                skipped += 1
                 continue
             if _fup_match_one(ctx, page, q, token, index, total, from_path,
                               to_path, key_from, key_to):
@@ -764,7 +831,7 @@ def _fup_match_bg(ctx, page, q, token, from_files, to_files,
     except Exception as exc:  # noqa: BLE001 - the UI must hear about it
         q.put(("log", f"Matching failed: {exc}"))
         failed += 1
-    q.put(("done", token, matched, failed, total, False))
+    q.put(("done", token, matched, failed, skipped, total, mode))
 
 
 def _fup_match_one(ctx, page, q, token, index, total, from_path, to_path,
@@ -775,9 +842,10 @@ def _fup_match_one(ctx, page, q, token, index, total, from_path, to_path,
             ctx, page._fup_task_id, from_path, to_path, key_from, key_to
         )
     except Exception as exc:  # noqa: BLE001 - show it on the row and in the log
-        q.put(("row", token, index, total, from_path, to_path, None, str(exc)))
+        q.put(("row", token, index, total, from_path, to_path, None,
+               str(exc), True))
         return False
-    q.put(("row", token, index, total, from_path, to_path, stats, ""))
+    q.put(("row", token, index, total, from_path, to_path, stats, "", True))
     return True
 
 
@@ -808,17 +876,33 @@ def _fup_poll_match(ctx, page) -> None:
             if token == page._fup_match_token:
                 _fup_log(ctx, page, message[1])
         elif kind == "row":
-            _, row_token, index, total, from_path, to_path, stats, error = message
+            (_, row_token, index, total, from_path, to_path, stats,
+             error, checked) = message
             if row_token != page._fup_match_token:
                 continue  # a newer match run superseded this one
             _fup_apply_match_row(
-                ctx, page, index, total, from_path, to_path, stats, error
+                ctx, page, index, total, from_path, to_path, stats, error,
+                checked,
             )
-        elif kind == "done":
-            _, row_token, matched, failed, total, single = message
+        elif kind == "skip":
+            _, row_token, index, total, from_path = message
             if row_token != page._fup_match_token:
                 continue
-            _fup_finish_match(ctx, page, matched, failed, total, single)
+            from_name = _data_naming._comp_file_name(
+                ctx, from_path, page._fup_task_id
+            )
+            _fup_log(
+                ctx, page,
+                f"{index + 1}/{total} — {from_name}: no matched To file, "
+                "skipped",
+            )
+        elif kind == "done":
+            (_, row_token, matched, failed, skipped, total, mode) = message
+            if row_token != page._fup_match_token:
+                continue
+            _fup_finish_match(
+                ctx, page, matched, failed, skipped, total, mode
+            )
             finished = True
     if finished:
         timer = getattr(page, "_fup_match_timer", None)
@@ -829,19 +913,23 @@ def _fup_poll_match(ctx, page) -> None:
 
 
 def _fup_apply_match_row(ctx, page, index, total, from_path, to_path,
-                         stats, error) -> None:
-    """Store one pairing + statistics and update its table row and log."""
+                         stats, error, checked=True) -> None:
+    """Store one pairing (and statistics) and update its row and the log."""
     params = page._fup_params
     matches = params.setdefault("matches", {})
     stats_map = params.setdefault("match_stats", {})
     if to_path:
         matches[from_path] = to_path
-        stats_map[from_path] = stats if stats else {
-            "to": to_path,
-            "key_from": params.get("key_from"),
-            "key_to": params.get("key_to"),
-            "error": str(error or "the key columns could not be read"),
-        }
+        if not checked:
+            # Names-only matching: nothing was read, so no counts are saved.
+            stats_map.pop(from_path, None)
+        else:
+            stats_map[from_path] = stats if stats else {
+                "to": to_path,
+                "key_from": params.get("key_from"),
+                "key_to": params.get("key_to"),
+                "error": str(error or "the key columns could not be read"),
+            }
     else:
         matches.pop(from_path, None)
         stats_map.pop(from_path, None)
@@ -861,10 +949,14 @@ def _fup_apply_match_row(ctx, page, index, total, from_path, to_path,
 
     prefix = f"{index + 1}/{total} — " if index >= 0 else ""
     if index >= 0:
-        ctx.statusBar().showMessage(f"Matching {index + 1}/{total}…", 0)
+        verb = "Checking" if checked else "Pairing"
+        ctx.statusBar().showMessage(f"{verb} {index + 1}/{total}…", 0)
     from_name = _data_naming._comp_file_name(ctx, from_path, page._fup_task_id)
     if not to_path:
         _fup_log(ctx, page, f"{prefix}{from_name}: no To file name matches")
+    elif not checked:
+        to_name = _data_naming._comp_file_name(ctx, to_path, page._fup_task_id)
+        _fup_log(ctx, page, f"{prefix}Paired {from_name} → {to_name}")
     elif error:
         to_name = _data_naming._comp_file_name(ctx, to_path, page._fup_task_id)
         _fup_log(ctx, page, f"{prefix}{from_name} → {to_name}: {error}")
@@ -875,40 +967,52 @@ def _fup_apply_match_row(ctx, page, index, total, from_path, to_path,
         )
         _fup_log(
             ctx, page,
-            f"{prefix}Matched {from_name} → {to_name} "
+            f"{prefix}Checked {from_name} → {to_name} "
             f"({stats.get('from_keys', 0)} keys, {shared} shared)",
         )
 
 
-def _fup_finish_match(ctx, page, matched, failed, total, single) -> None:
+def _fup_finish_match(ctx, page, matched, failed, skipped, total, mode) -> None:
     """Leave the running state and summarise a bulk match."""
     stopped = bool(getattr(page, "_fup_match_cancel", False))
     page._fup_match_running = False
     page._fup_match_cancel = False
-    button = getattr(page, "_fup_match_btn", None)
-    if button is not None:
-        button.setEnabled(not page._fup_locked)
-    cancel = getattr(page, "_fup_match_cancel_btn", None)
-    if cancel is not None:
-        cancel.setEnabled(False)
+    _fup_set_match_buttons(page, False)
     _fup_mark_dirty(ctx, page)
-    if single:
+    if mode == "row":
         return
-    summary = f"Matched {matched} of {total} file(s)."
-    if failed:
-        summary += f" {failed} row(s) need attention — see the log."
+    if mode == "pair":
+        summary = f"Paired {matched} of {total} file(s) by name."
+        if failed:
+            summary += (
+                f" {failed} file(s) had no To file name match — see the log."
+            )
+    else:
+        summary = f"Checked key overlap for {matched} of {total} file(s)."
+        if skipped:
+            summary += f" {skipped} file(s) have no matched To file."
+        if failed:
+            summary += f" {failed} row(s) need attention — see the log."
     _fup_log(ctx, page, summary)
     ctx.statusBar().showMessage(summary, 8000)
     if matched == 0 and total and not stopped:
-        message = (
-            "No From file name matches a To file name.\n\n"
-            "Names pair when one is the other plus a suffix at a separator "
-            "(for example cells and cells_Mask), in either direction. "
-            "Choose the To file for each row in the Match table, or rename "
-            "the files so the matching names share a prefix."
-        )
-        _fup_log(ctx, page, "No automatic match found.")
-        QMessageBox.information(ctx.host, "Match", message)
+        if mode == "pair":
+            message = (
+                "No From file name matches a To file name.\n\n"
+                "Names pair when one is the other plus a suffix at a "
+                "separator (for example cells and cells_Mask), in either "
+                "direction. Choose the To file for each row in the Match "
+                "table, or rename the files so the matching names share a "
+                "prefix."
+            )
+            _fup_log(ctx, page, "No automatic match found.")
+            QMessageBox.information(ctx.host, "Match", message)
+        else:
+            QMessageBox.information(
+                ctx.host, "Check key overlap",
+                "No matched pair could be checked. Run Match first, then "
+                "check the key overlap.",
+            )
 
 
 def _fup_key_values(ctx, task_id, parquet_path, key):
@@ -1120,7 +1224,7 @@ def _fup_rebuild_matches(ctx, page) -> None:
             _fup_fill_match_stats(ctx, page, ri, f, value)
             if value and not page._fup_locked:
                 # Reading a large file's key column must not freeze the UI.
-                _fup_start_match(ctx, page, single=(f, value))
+                _fup_start_match(ctx, page, single=(f, value), mode="row")
             _fup_mark_dirty(ctx, page)
 
         combo.currentIndexChanged.connect(
@@ -1513,7 +1617,7 @@ def _fup_close(ctx, page) -> None:
         if reply != QMessageBox.StandardButton.Yes:
             return
         page._fup_match_cancel = True
-        _fup_log(ctx, page, "Stopping matching after the current file…")
+        _fup_log(ctx, page, "Stopping after the current file…")
         return
     if getattr(page, "_fup_dirty", False):
         reply = QMessageBox.question(

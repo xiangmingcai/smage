@@ -28,19 +28,28 @@ events) and when it is the To side (mapping an event file's channels into a
 feature table). The closest name wins, and a genuinely different sample
 (`cells2`) is not paired with `cells`.
 
-Matching runs in the background, one file at a time. Each finished file's row
-is filled with its key counts and a line is added to the log
-(`Matched 12/240 — cells_Mask → cells.tiff (12,345 keys, 12,300 shared)`).
-**Cancel matching** stops after the file being read now; finished rows are
-kept. Picking a To file for one row by hand recomputes only that row, also in
-the background.
+Matching is two separate steps:
+
+- **Match** pairs each From file with a To file by name. Nothing is read from
+  the files, so it is fast even for hundreds of them; it clears the key counts
+  of the pairings it changes.
+- **Check key overlap** reads both key columns of every matched pair and fills
+  **From keys / To keys / From only / To only**. It never changes the pairing;
+  files without a matched To file are skipped and listed in the log.
+
+Both run in the background, one file at a time, and each finished file's row is
+updated immediately with a log line (`Paired …` or
+`Checked 12/240 — cells_Mask → cells.tiff (12,345 keys, 12,300 shared)`).
+**Cancel** stops after the file being read now; finished rows are kept.
+Picking a To file for one row by hand clears that row's counts and reads them
+again in the background.
 
 The pairing and the key counts are **saved with the module**: reopening the
 project shows the same Match table without reading any source file. Rows whose
 counts are missing — an older project, or a row changed after the counts were
-made — show `—` until Match (or a new To choice) fills them. Every pairing can
-be changed in the Match table, which also shows how many key values the two
-files share.
+made — show `—` until **Check key overlap** fills them. Every pairing can be
+changed in the Match table, which also shows how many key values the two files
+share.
 
 ## Output
 

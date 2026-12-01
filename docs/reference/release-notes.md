@@ -3,6 +3,18 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.8.2 — 2026-12-01
+
+- **Map** separates the two steps: **Match** only pairs the From and To files
+  by name (nothing is read, fast for hundreds of files), and **Check key
+  overlap** reads both key columns of every matched pair to fill From keys /
+  To keys / From only / To only without changing the pairing.
+- Both run in the background, one file at a time, updating each row and the
+  log as they go; **Cancel** stops after the current file. Choosing a To file
+  for one row clears that row's counts and reads them again in the background.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.8.1 — 2026-12-01
 
 - **Map** matches files in the background, one file at a time. Each finished

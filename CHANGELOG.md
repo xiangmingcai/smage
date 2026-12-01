@@ -4,6 +4,19 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.8.2] — 2026-12-01
+
+### Changed
+
+- **Map** separates pairing from the key check. **Match** now only pairs the
+  From and To files by name — nothing is read, so it stays fast for hundreds
+  of files — and the new **Check key overlap** button reads both key columns
+  of every matched pair to fill **From keys / To keys / From only / To only**
+  without changing the pairing. Both run in the background, one file at a
+  time; **Cancel** stops after the file being processed now, and picking a To
+  file for one row clears that row's counts and reads them again in the
+  background.
+
 ## [0.8.1] — 2026-12-01
 
 ### Changed

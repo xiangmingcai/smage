@@ -273,6 +273,18 @@ def match_uses_display_names() -> None:
             page._fup_params.get("matches", {}).get(str(from_path)),
             str(to_path),
         )
+        harness.eq(
+            page._fup_params.get("match_stats"), {},
+            "Match only pairs the files",
+        )
+        with harness.patch_dialogs(
+            feature_up_page, information=QMessageBox.StandardButton.Ok
+        ):
+            feature_up_page._fup_check_overlap(ctx, page)
+            harness.wait_for(
+                lambda: not page._fup_match_running, timeout=30,
+                message="the key overlap check",
+            )
         stats = (page._fup_params.get("match_stats") or {}).get(str(from_path))
         harness.check(
             isinstance(stats, dict) and stats.get("from_keys") == 4,
@@ -390,6 +402,11 @@ def match_table_is_saved() -> None:
                 lambda: not page._fup_match_running, timeout=30,
                 message="the background match",
             )
+            feature_up_page._fup_check_overlap(ctx, page)
+            harness.wait_for(
+                lambda: not page._fup_match_running, timeout=30,
+                message="the key overlap check",
+            )
         feature_up_page._fup_save_now(ctx, page)
     finally:
         harness.close_window(window)
@@ -446,6 +463,58 @@ def match_without_stats() -> None:
             "missing counts are shown as unavailable, not recomputed",
         )
     finally:
+        harness.close_window(window)
+
+
+@harness.case("mod.feature_up.match_pairs_only", "L4", "feature_up",
+              tags=("fast",))
+def match_pairs_without_reading() -> None:
+    """Match pairs the files without reading any key column."""
+    project = _persisted_project("feature_up_pairs_only")
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fup-match", "map", "Map")
+    harness.pump(300)
+    original = feature_up_page._fup_key_values
+    calls = []
+
+    def no_reads(*args, **kwargs):
+        calls.append(args)
+        return None
+
+    feature_up_page._fup_key_values = no_reads
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        harness.eq(page._fup_match_btn.text(), "Match")
+        harness.eq(
+            page._fup_check_btn.text(), "Check key overlap",
+            "the overlap check is a separate button",
+        )
+        with harness.patch_dialogs(
+            feature_up_page, information=QMessageBox.StandardButton.Ok
+        ):
+            feature_up_page._fup_match(ctx, page)
+            harness.wait_for(
+                lambda: not page._fup_match_running, timeout=30,
+                message="the name match",
+            )
+        from_path = str(project.data_dir / "agg.parquet")
+        to_path = str(project.data_dir / "cells.parquet")
+        harness.eq(page._fup_params["matches"].get(from_path), to_path)
+        harness.eq(
+            page._fup_params.get("match_stats"), {},
+            "no key statistics were read or stored",
+        )
+        table = page._fup_match_table
+        harness.eq(
+            [table.item(0, col).text() for col in (2, 3, 4, 5)],
+            ["—", "—", "—", "—"],
+            "the counts stay empty until Check key overlap fills them",
+        )
+        harness.eq(calls, [], "no key column was read")
+    finally:
+        feature_up_page._fup_key_values = original
         harness.close_window(window)
 
 
