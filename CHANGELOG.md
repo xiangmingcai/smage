@@ -4,6 +4,29 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.8.4] — 2026-12-01
+
+### Added
+
+- **Map** rows can be ticked in the new first column of the Match table;
+  **Calculate** processes only the checked rows. Shift-click applies the
+  state to a range, the box in the column header checks or clears every row,
+  and the selection is saved with the module. An unchecked row keeps its
+  existing output untouched.
+- **Map** has a **Status** column: `Not calculated`, `Up to date`,
+  `Outdated - regenerate` (the channels, names, keys or files changed after
+  the output was made), `No To file` or `To file missing`. The statuses are
+  computed in the background when the module opens and after matching,
+  channel edits, key changes or Calculate, so hundreds of large files fill
+  the column in row by row without freezing the window.
+
+### Fixed
+
+- **Map** channel drag ordering no longer loses the dragged channel's name
+  and no longer stalls on modules with many To files: the table is rebuilt
+  after the drop (Qt's internal-move cleanup removed a row of the old
+  synchronous rebuild), and the To-column lookup is cached.
+
 ## [0.8.3] — 2026-12-01
 
 ### Added

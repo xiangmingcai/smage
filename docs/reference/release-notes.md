@@ -3,6 +3,19 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.8.4 — 2026-12-01
+
+- **Map**: the Match table has a check column; **Calculate** processes only
+  the checked rows. Shift-click selects a range, the header box checks or
+  clears every row, and the selection is saved with the module.
+- **Map** has a **Status** column (`Not calculated`, `Up to date`,
+  `Outdated - regenerate`, `No To file`, `To file missing`) computed in the
+  background on open and after edits.
+- Dragging a row in **Channels to map** no longer loses the channel name and
+  no longer stalls on modules with many To files.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.8.3 — 2026-12-01
 
 - **Map**: drag a row in the **Channels to map** table to change the order of

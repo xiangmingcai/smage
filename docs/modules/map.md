@@ -57,6 +57,27 @@ files only adds options to the dropdowns. Deselecting a To file clears the
 pairings (and their counts) that pointed at it, so nothing is written to a
 file that is no longer part of the module.
 
+## Choosing rows and the status column
+
+The first column of the Match table is a check box: **Calculate** processes
+only the checked rows. Shift-click a check box to apply the same state to a
+range of rows, and the box in the column header checks or clears every row.
+The selection is saved with the module, and an unchecked row keeps its
+existing output untouched.
+
+The last column shows each row's output state:
+
+| Status | Meaning |
+|---|---|
+| `Not calculated` | The row is matched but has no output yet. |
+| `Up to date` | The saved output matches the current channels, names and keys. |
+| `Outdated - regenerate` | These settings changed after the output was made; run Calculate again. |
+| `No To file` / `To file missing` | The row has no To file, or that file is gone. |
+
+The statuses are computed in the background when the module opens and after
+matching, channel edits, key changes or Calculate — hundreds of large files
+fill the column in row by row without freezing the window.
+
 ## Output
 
 New columns on each **To** file: every event receives the value of its class.

@@ -1,10 +1,11 @@
 """Map module: map aggregated per-class features onto cells."""
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QRect, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -15,6 +16,8 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSplitter,
+    QStyle,
+    QStyleOptionButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -41,6 +44,13 @@ from smage.data import naming as _data_naming
 from smage.data import sampling as _data_sampling
 from smage.widgets import panels as _widgets_panels
 from smage.widgets import picker as _widgets_picker
+
+
+_MATCH_CHECK_COL = 0
+_MATCH_FROM_COL = 1
+_MATCH_TO_COL = 2
+_MATCH_STAT_COLS = (3, 4, 5, 6)
+_MATCH_STATUS_COL = 7
 
 
 def _fup_matched_from(ctx, params, to_path):
@@ -92,6 +102,7 @@ def _build_feature_up_page(ctx, name: str, task_def: dict, locked: bool) -> QWid
     params.setdefault("key_to", None)
     params.setdefault("matches", {})
     params.setdefault("match_stats", {})
+    params.setdefault("unchecked", [])
     params.setdefault("features", [])
     params.setdefault("outputs", {})
     params.setdefault("log", [])
@@ -113,6 +124,12 @@ def _build_feature_up_page(ctx, name: str, task_def: dict, locked: bool) -> QWid
     page._fup_match_queue = None
     page._fup_match_thread = None
     page._fup_match_timer = None
+    # Status column: computed in the background, one row at a time.
+    page._fup_match_header = None
+    page._fup_status_token = 0
+    page._fup_status_pending = 0
+    page._fup_status_queue = None
+    page._fup_status_timer = None
     save_btn.clicked.connect(lambda _=False: ctx._fup_save_now(page))
 
     content = QWidget()
@@ -285,32 +302,370 @@ def _fup_files_panel(ctx, page) -> QWidget:
     return panel
 
 
+class _CheckHeader(QHeaderView):
+    """Horizontal header whose first section is a tri-state check box."""
+
+    toggle_requested = Signal()
+
+    def __init__(self, orientation, parent=None):
+        super().__init__(orientation, parent)
+        self._check_state = Qt.CheckState.Unchecked
+        self.setSectionsClickable(True)
+
+    def check_state(self):
+        return self._check_state
+
+    def set_check_state(self, state) -> None:
+        if state != self._check_state:
+            self._check_state = state
+            self.viewport().update()
+
+    def paintSection(self, painter, rect, logical_index) -> None:  # noqa: N802
+        super().paintSection(painter, rect, logical_index)
+        if logical_index != _MATCH_CHECK_COL:
+            return
+        option = QStyleOptionButton()
+        option.state |= QStyle.StateFlag.State_Enabled
+        size = 14
+        option.rect = QRect(
+            rect.center().x() - size // 2,
+            rect.center().y() - size // 2,
+            size, size,
+        )
+        state = self._check_state
+        if state == Qt.CheckState.Checked:
+            option.state |= QStyle.StateFlag.State_On
+        elif state == Qt.CheckState.PartiallyChecked:
+            option.state |= QStyle.StateFlag.State_NoChange
+        else:
+            option.state |= QStyle.StateFlag.State_Off
+        QApplication.style().drawControl(
+            QStyle.ControlElement.CE_CheckBox, option, painter
+        )
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if self.logicalIndexAt(event.position().toPoint().x()) == (
+            _MATCH_CHECK_COL
+        ):
+            self.toggle_requested.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+class _MatchTable(QTableWidget):
+    """Match table whose first column holds the row check box.
+
+    Shift-clicking a check box applies the new state to the range since the
+    previous click, like a file manager.
+    """
+
+    def __init__(self, on_toggle=None, parent=None):
+        super().__init__(parent)
+        self._on_toggle = on_toggle
+        self._last_row = None
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        index = self.indexAt(event.position().toPoint())
+        if (
+            index.isValid()
+            and index.column() == _MATCH_CHECK_COL
+            and event.button() == Qt.MouseButton.LeftButton
+            and self._on_toggle is not None
+        ):
+            row = index.row()
+            item = self.item(row, _MATCH_CHECK_COL)
+            if item is not None:
+                checked = item.checkState() == Qt.CheckState.Checked
+                state = (
+                    Qt.CheckState.Unchecked if checked
+                    else Qt.CheckState.Checked
+                )
+                if (
+                    event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                    and self._last_row is not None
+                ):
+                    rows = list(range(
+                        min(self._last_row, row),
+                        max(self._last_row, row) + 1,
+                    ))
+                else:
+                    rows = [row]
+                self._last_row = row
+                self._on_toggle(rows, state)
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        index = self.indexAt(event.position().toPoint())
+        if index.isValid() and index.column() == _MATCH_CHECK_COL:
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+
+def _fup_unchecked_paths(params) -> set:
+    """From paths explicitly unchecked (absent means checked)."""
+    return {str(path) for path in params.get("unchecked") or []}
+
+
+def _fup_set_rows_checked(ctx, page, rows, state) -> None:
+    """Check/uncheck table rows and store the choice in the parameters."""
+    if getattr(page, "_fup_locked", False):
+        return
+    params = page._fup_params
+    from_files = params.get("from_files") or []
+    table = getattr(page, "_fup_match_table", None)
+    if table is None:
+        return
+    unchecked = _fup_unchecked_paths(params)
+    checked = state == Qt.CheckState.Checked
+    table.blockSignals(True)
+    for row in rows:
+        if not 0 <= row < min(len(from_files), table.rowCount()):
+            continue
+        item = table.item(row, _MATCH_CHECK_COL)
+        if item is None:
+            continue
+        item.setCheckState(state)
+        path = str(from_files[row])
+        if checked:
+            unchecked.discard(path)
+        else:
+            unchecked.add(path)
+    table.blockSignals(False)
+    params["unchecked"] = [
+        str(path) for path in from_files if str(path) in unchecked
+    ]
+    _fup_update_check_header(ctx, page)
+    _fup_mark_dirty(ctx, page)
+
+
+def _fup_toggle_all_checked(ctx, page) -> None:
+    """Header click: check every row, or clear every row."""
+    header = getattr(page, "_fup_match_header", None)
+    table = getattr(page, "_fup_match_table", None)
+    if header is None or table is None:
+        return
+    state = (
+        Qt.CheckState.Unchecked
+        if header.check_state() == Qt.CheckState.Checked
+        else Qt.CheckState.Checked
+    )
+    _fup_set_rows_checked(ctx, page, range(table.rowCount()), state)
+
+
+def _fup_update_check_header(ctx, page) -> None:
+    header = getattr(page, "_fup_match_header", None)
+    table = getattr(page, "_fup_match_table", None)
+    if header is None or table is None:
+        return
+    total = table.rowCount()
+    checked = 0
+    for row in range(total):
+        item = table.item(row, _MATCH_CHECK_COL)
+        if item is not None and item.checkState() == Qt.CheckState.Checked:
+            checked += 1
+    if total and checked == total:
+        state = Qt.CheckState.Checked
+    elif checked == 0:
+        state = Qt.CheckState.Unchecked
+    else:
+        state = Qt.CheckState.PartiallyChecked
+    header.set_check_state(state)
+
+
+def _fup_status_for(ctx, task_id, params, outputs, to_path):
+    """(text, colour, tooltip) describing one row's output state."""
+    if not to_path:
+        return ("No To file", "#6b7785", "Match this row to a To file.")
+    if not Path(str(to_path)).is_file():
+        return ("To file missing", "#c0392b",
+                "The To file is not on disk any more.")
+    record = (outputs or {}).get(str(to_path))
+    if not isinstance(record, dict) or not record.get("path"):
+        return ("Not calculated", "#6b7785",
+                "Run Calculate to create the mapped columns for this row.")
+    try:
+        expected = _data_feature_outputs._feature_up_signature(
+            ctx, params, str(to_path), task_id
+        )
+    except Exception:  # noqa: BLE001 - a status must never break the table
+        expected = None
+    if expected and record.get("signature") == expected:
+        return ("Up to date", "#1e8e3e",
+                "The mapped columns match the current channels and keys.")
+    return ("Outdated - regenerate", "#c0392b",
+            "The channels, names, keys or files changed after this output "
+            "was generated. Run Calculate again.")
+
+
+def _fup_status_bg(ctx, page, q, token, from_files, matches, outputs, params):
+    """Compute the status column off the UI thread, one row at a time."""
+    task_id = page._fup_task_id
+    for row, from_path in enumerate(from_files):
+        text, colour, tip = _fup_status_for(
+            ctx, task_id, params, outputs, matches.get(from_path)
+        )
+        q.put(("row", token, row, text, colour, tip))
+    q.put(("done", token))
+
+
+def _fup_poll_status(page) -> None:
+    """Apply finished status rows on the UI thread."""
+    from shiboken6 import isValid
+
+    q = getattr(page, "_fup_status_queue", None)
+    if q is None:
+        return
+    if not isValid(page):
+        timer = getattr(page, "_fup_status_timer", None)
+        if timer is not None:
+            timer.stop()
+            page._fup_status_timer = None
+        page._fup_status_queue = None
+        return
+    token = getattr(page, "_fup_status_token", 0)
+    table = getattr(page, "_fup_match_table", None)
+    finished = False
+    while True:
+        try:
+            message = q.get_nowait()
+        except queue.Empty:
+            break
+        kind = message[0]
+        if kind == "row":
+            _, row_token, row, text, colour, tip = message
+            if row_token != page._fup_status_token or table is None:
+                continue
+            if row >= table.rowCount():
+                continue
+            item = table.item(row, _MATCH_STATUS_COL)
+            if item is None:
+                item = QTableWidgetItem()
+                item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                table.setItem(row, _MATCH_STATUS_COL, item)
+            if item.text() != text:
+                item.setText(text)
+                item.setForeground(QColor(colour))
+                item.setToolTip(tip)
+        elif kind == "done":
+            if message[1] != page._fup_status_token:
+                continue
+            finished = True
+    if finished:
+        timer = getattr(page, "_fup_status_timer", None)
+        if timer is not None:
+            timer.stop()
+            page._fup_status_timer = None
+        page._fup_status_queue = None
+
+
+def _fup_start_status_refresh(ctx, page) -> None:
+    """Compute the status column in the background (no file data is read)."""
+    params = page._fup_params
+    old_timer = getattr(page, "_fup_status_timer", None)
+    if old_timer is not None:
+        old_timer.stop()
+        page._fup_status_timer = None
+    page._fup_status_token = getattr(page, "_fup_status_token", 0) + 1
+    token = page._fup_status_token
+    q = queue.Queue()
+    page._fup_status_queue = q
+    matches = dict(params.get("matches") or {})
+    signature_params = {
+        key: copy.deepcopy(params.get(key))
+        for key in ("key_from", "key_to", "features", "matches")
+    }
+    threading.Thread(
+        target=_fup_status_bg,
+        args=(
+            ctx, page, q, token,
+            list(params.get("from_files") or []),
+            matches,
+            dict(params.get("outputs") or {}),
+            signature_params,
+        ),
+        daemon=True,
+    ).start()
+    timer = QTimer(ctx.host)
+    timer.setInterval(100)
+    timer.timeout.connect(lambda: _fup_poll_status(page))
+    timer.start()
+    page._fup_status_timer = timer
+
+
+def _fup_schedule_status_refresh(ctx, page, delay_ms: int = 300) -> None:
+    """Coalesce rapid edits into one background status refresh."""
+    page._fup_status_pending = getattr(page, "_fup_status_pending", 0) + 1
+    pending = page._fup_status_pending
+
+    def run() -> None:
+        if getattr(page, "_fup_status_pending", 0) != pending:
+            return
+        from shiboken6 import isValid
+
+        if not isValid(page):
+            return
+        _fup_start_status_refresh(ctx, page)
+
+    QTimer.singleShot(int(delay_ms), run)
+
+
 def _fup_match_panel(ctx, page) -> QWidget:
     panel = _widgets_panels._build_panel_frame(ctx)
     lay = QVBoxLayout(panel)
     lay.setContentsMargins(10, 10, 10, 10)
     lay.setSpacing(6)
     lay.addWidget(QLabel("<b>Match</b>"))
-    table = QTableWidget()
-    table.setColumnCount(6)
+    table = _MatchTable(
+        on_toggle=lambda rows, state: _fup_set_rows_checked(
+            ctx, page, rows, state
+        )
+    )
+    table.setColumnCount(8)
     table.setHorizontalHeaderLabels([
-        "From File", "To File", "From keys", "To keys", "From only", "To only",
+        "", "From File", "To File", "From keys", "To keys", "From only",
+        "To only", "Status",
     ])
-    header = table.horizontalHeader()
-    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-    header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-    for c in (2, 3, 4, 5):
-        header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+    header = _CheckHeader(Qt.Orientation.Horizontal, table)
+    table.setHorizontalHeader(header)
+    header.setSectionResizeMode(
+        _MATCH_CHECK_COL, QHeaderView.ResizeMode.Fixed
+    )
+    header.resizeSection(_MATCH_CHECK_COL, 28)
+    header.setSectionResizeMode(
+        _MATCH_FROM_COL, QHeaderView.ResizeMode.Stretch
+    )
+    header.setSectionResizeMode(
+        _MATCH_TO_COL, QHeaderView.ResizeMode.Stretch
+    )
+    for c in _MATCH_STAT_COLS:
+        header.setSectionResizeMode(
+            c, QHeaderView.ResizeMode.ResizeToContents
+        )
+    header.setSectionResizeMode(
+        _MATCH_STATUS_COL, QHeaderView.ResizeMode.ResizeToContents
+    )
+    header.toggle_requested.connect(
+        lambda: _fup_toggle_all_checked(ctx, page)
+    )
+    page._fup_match_header = header
     table.verticalHeader().setVisible(False)
     table.verticalHeader().setDefaultSectionSize(34)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     table.setStyleSheet("QTableWidget { background: #ffffff; border: none; }")
     lay.addWidget(table, 1)
     page._fup_match_table = table
     hint = QLabel(
-        "From/To keys = distinct key values in each file. "
-        "From only / To only = values present in one file but missing in the "
-        "other (ideally both 0). Match fills these counts in the background, "
-        "one file at a time, and they are saved with the module."
+        "Tick a row to include it in Calculate (Shift-click selects a "
+        "range; the header box selects all). From/To keys = distinct key "
+        "values in each file. From only / To only = values present in one "
+        "file but missing in the other (ideally both 0). Match fills these "
+        "counts in the background, one file at a time, and they are saved "
+        "with the module. Status shows whether the row's output is up to date."
     )
     hint.setWordWrap(True)
     hint.setStyleSheet("color: #6b7785;")
@@ -348,7 +703,11 @@ def _fup_features_panel(ctx, page) -> QWidget:
     if page._fup_locked:
         table.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
     else:
-        table.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        # DragDrop, not InternalMove: Qt's internal-move bookkeeping removes
+        # the dragged row after the drop, which deleted a row of the rebuilt
+        # table (the channel name vanished). The reorder is applied by the
+        # drop handler itself.
+        table.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         table.setDefaultDropAction(Qt.DropAction.MoveAction)
         table.setDragEnabled(True)
         table.setAcceptDrops(True)
@@ -474,6 +833,11 @@ def _fup_select_files(ctx, page, which) -> None:
                 for path, value in (page._fup_params.get(name) or {}).items()
                 if path in keep
             }
+        unchecked = _fup_unchecked_paths(page._fup_params)
+        page._fup_params["unchecked"] = [
+            str(path) for path in page._fup_params[key]
+            if str(path) in unchecked
+        ]
     else:
         # A pairing whose To file was deselected must not stay behind: its
         # row would show an internal path and Calculate would keep writing
@@ -531,6 +895,7 @@ def _fup_select_features(ctx, page) -> None:
             features.append({"source": source, "name": source})
     page._fup_params["features"] = features
     _fup_rebuild_features(ctx, page)
+    _fup_schedule_status_refresh(ctx, page)
     _fup_mark_dirty(ctx, page)
 
 
@@ -541,6 +906,7 @@ def _fup_delete_feature(ctx, page) -> None:
     if 0 <= row < len(features):
         del features[row]
         _fup_rebuild_features(ctx, page)
+        _fup_schedule_status_refresh(ctx, page)
         _fup_mark_dirty(ctx, page)
 
 
@@ -578,6 +944,7 @@ def _fup_rebuild_features(ctx, page) -> None:
             warn_label.setVisible(
                 (f.get("name") or "").strip() in _fup_duplicate_names(ctx, page)
             )
+            _fup_schedule_status_refresh(ctx, page)
             _fup_mark_dirty(ctx, page)
 
         name_edit.textEdited.connect(lambda t, cb=on_name: cb(t))
@@ -608,17 +975,40 @@ def _fup_move_feature(ctx, page, source, target) -> None:
     item = features.pop(source)
     features.insert(target, item)
     page._fup_params["features"] = features
+    _fup_schedule_status_refresh(ctx, page)
+    _fup_mark_dirty(ctx, page)
+    # Rebuild after the drag finishes: Qt's internal-move cleanup removes the
+    # dragged row from the table once the drop handler returns, and rebuilding
+    # inside the handler let it delete a row of the new table (the channel
+    # name disappeared).  A zero-delay timer runs after that cleanup.
+    QTimer.singleShot(
+        0, lambda: _fup_after_feature_move(ctx, page, target)
+    )
+
+
+def _fup_after_feature_move(ctx, page, target) -> None:
+    """Rebuild the channels table once the drop has fully finished."""
+    from shiboken6 import isValid
+
+    if not isValid(page):
+        return
     _fup_rebuild_features(ctx, page)
     table = getattr(page, "_fup_features_table", None)
     if table is not None and 0 <= target < table.rowCount():
         table.selectRow(target)
-    _fup_mark_dirty(ctx, page)
 
 
 def _fup_existing_columns(ctx, page) -> set:
+    """Columns already present on the To files (cached per selection)."""
+    paths = tuple(str(p) for p in page._fup_params.get("to_files") or [])
+    revision = int(getattr(ctx, "_stages_revision", 0) or 0)
+    cached = getattr(page, "_fup_existing_cache", None)
+    if cached is not None and cached[0] == (paths, revision):
+        return set(cached[1])
     cols = set()
-    for path in page._fup_params.get("to_files") or []:
+    for path in paths:
         cols |= set(_data_columns._columns_for(ctx, path, page._fup_task_id))
+    page._fup_existing_cache = ((paths, revision), frozenset(cols))
     return cols
 
 
@@ -1020,10 +1410,14 @@ def _fup_apply_match_row(ctx, page, index, total, from_path, to_path,
             row = from_files.index(from_path)
     if row is not None:
         table = getattr(page, "_fup_match_table", None)
-        combo = table.cellWidget(row, 1) if table is not None else None
+        combo = (
+            table.cellWidget(row, _MATCH_TO_COL)
+            if table is not None else None
+        )
         if combo is not None and hasattr(combo, "set_value"):
             combo.set_value(to_path)
         _fup_fill_match_stats(ctx, page, row, from_path, to_path)
+        _fup_fill_status(ctx, page, row, from_path, to_path)
 
     prefix = f"{index + 1}/{total} — " if index >= 0 else ""
     if index >= 0:
@@ -1057,6 +1451,7 @@ def _fup_finish_match(ctx, page, matched, failed, skipped, total, mode) -> None:
     page._fup_match_cancel = False
     _fup_set_match_buttons(page, False)
     _fup_mark_dirty(ctx, page)
+    _fup_schedule_status_refresh(ctx, page, delay_ms=0)
     if mode == "row":
         return
     if mode == "pair":
@@ -1159,7 +1554,7 @@ def _fup_fill_match_stats(ctx, page, row, from_path, to_path) -> None:
     if table is None:
         return
     if not from_path or not to_path:
-        for col in range(2, 6):
+        for col in _MATCH_STAT_COLS:
             table.setItem(row, col, _fup_stat_item(""))
         return
     entry = _fup_saved_match_stats(page._fup_params, from_path, to_path)
@@ -1168,20 +1563,35 @@ def _fup_fill_match_stats(ctx, page, row, from_path, to_path) -> None:
             "Click Match, or pick the To file again, to read the key columns "
             "and fill these counts."
         )
-        for col in range(2, 6):
+        for col in _MATCH_STAT_COLS:
             table.setItem(row, col, _fup_stat_item("—", tooltip=reason))
         return
     values = (
-        (2, entry.get("from_keys"), False),
-        (3, entry.get("to_keys"), False),
-        (4, entry.get("from_only"), int(entry.get("from_only") or 0) > 0),
-        (5, entry.get("to_only"), int(entry.get("to_only") or 0) > 0),
+        (3, entry.get("from_keys"), False),
+        (4, entry.get("to_keys"), False),
+        (5, entry.get("from_only"), int(entry.get("from_only") or 0) > 0),
+        (6, entry.get("to_only"), int(entry.get("to_only") or 0) > 0),
     )
     for col, value, bad in values:
         table.setItem(
             row, col,
             _fup_stat_item("—" if value is None else str(value), bad=bad),
         )
+
+
+def _fup_fill_status(ctx, page, row, from_path, to_path) -> None:
+    """Put a placeholder in the status cell; the footer fills the value."""
+    table = getattr(page, "_fup_match_table", None)
+    if table is None:
+        return
+    item = table.item(row, _MATCH_STATUS_COL)
+    if item is None:
+        item = QTableWidgetItem()
+        item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        table.setItem(row, _MATCH_STATUS_COL, item)
+    item.setText("…")
+    item.setForeground(QColor("#6b7785"))
+    item.setToolTip("Checking the saved output…")
 
 
 def _fup_rebuild_match_row(ctx, page, row) -> None:
@@ -1293,6 +1703,7 @@ def _fup_rebuild_matches(ctx, page) -> None:
     params = page._fup_params
     from_files = params.get("from_files") or []
     to_files = params.get("to_files") or []
+    unchecked = _fup_unchecked_paths(params)
     enabled = not page._fup_locked
     to_options = []
     for to_path in to_files:
@@ -1304,6 +1715,19 @@ def _fup_rebuild_matches(ctx, page) -> None:
     table.setRowCount(0)
     table.setRowCount(len(from_files))
     for i, from_path in enumerate(from_files):
+        check = QTableWidgetItem()
+        check.setFlags(
+            Qt.ItemFlag.ItemIsEnabled
+            | Qt.ItemFlag.ItemIsUserCheckable
+            | Qt.ItemFlag.ItemIsSelectable
+        )
+        check.setCheckState(
+            Qt.CheckState.Unchecked if str(from_path) in unchecked
+            else Qt.CheckState.Checked
+        )
+        check.setToolTip("Process this From file when Calculate runs.")
+        table.setItem(i, _MATCH_CHECK_COL, check)
+
         from_missing = not Path(str(from_path)).is_file()
         text = _data_naming._comp_file_name(ctx, from_path, page._fup_task_id)
         if from_missing:
@@ -1316,7 +1740,7 @@ def _fup_rebuild_matches(ctx, page) -> None:
                 "This file is no longer on disk — re-run the module that "
                 "created it, or pick another From file."
             )
-        table.setItem(i, 0, item)
+        table.setItem(i, _MATCH_FROM_COL, item)
 
         cur = (params.get("matches") or {}).get(from_path)
         combo = _LazyMatchCombo(to_options, cur)
@@ -1336,14 +1760,20 @@ def _fup_rebuild_matches(ctx, page) -> None:
             if value and not page._fup_locked:
                 # Reading a large file's key column must not freeze the UI.
                 _fup_start_match(ctx, page, single=(f, value), mode="row")
+            _fup_schedule_status_refresh(ctx, page)
             _fup_mark_dirty(ctx, page)
 
         combo.currentIndexChanged.connect(
             lambda _=0, c=combo, cb=on_to: cb(c.currentData())
         )
-        table.setCellWidget(i, 1, combo)
+        table.setCellWidget(i, _MATCH_TO_COL, combo)
         _fup_fill_match_stats(ctx, page, i, from_path, cur)
+        _fup_fill_status(ctx, page, i, from_path, cur)
     table.blockSignals(False)
+    _fup_update_check_header(ctx, page)
+    # The status column is computed in the background, so hundreds of large
+    # files open instantly and fill in row by row.
+    _fup_schedule_status_refresh(ctx, page, delay_ms=0)
 
 
 def _fup_validate(ctx, page):
@@ -1385,7 +1815,16 @@ def _fup_calculate(ctx, page) -> None:
     params = page._fup_params
     matches = params.get("matches") or {}
     from_files = params.get("from_files") or []
-    unmatched = [f for f in from_files if not matches.get(f)]
+    unchecked = _fup_unchecked_paths(params)
+    selected = [f for f in from_files if str(f) not in unchecked]
+    if not selected:
+        QMessageBox.information(
+            ctx.host, "Calculate",
+            "No From file is checked.\n\nTick the files to process in the "
+            "Match table first.",
+        )
+        return
+    unmatched = [f for f in selected if not matches.get(f)]
     if unmatched:
         names = ", ".join(_data_naming._comp_file_name(ctx, f, page._fup_task_id) for f in unmatched)
         reply = QMessageBox.question(
@@ -1397,7 +1836,16 @@ def _fup_calculate(ctx, page) -> None:
         if reply != QMessageBox.StandardButton.Yes:
             return
     outputs = params.get("outputs") or {}
-    to_targets = list(dict.fromkeys(matches.values()))
+    to_targets = list(dict.fromkeys(
+        matches[f] for f in selected if matches.get(f)
+    ))
+    if not to_targets:
+        QMessageBox.information(
+            ctx.host, "Calculate",
+            "None of the checked From files has a matched To file.\n\n"
+            "Run Match or pick a To file for the rows you want to process.",
+        )
+        return
     existing = [t for t in to_targets if isinstance(outputs.get(t), dict)]
     if existing:
         reply = QMessageBox.question(

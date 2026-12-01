@@ -428,7 +428,7 @@ def match_table_is_saved() -> None:
         table = page._fup_match_table
         harness.eq(table.rowCount(), 1)
         harness.eq(
-            [table.item(0, col).text() for col in (2, 3, 4, 5)],
+            [table.item(0, col).text() for col in (3, 4, 5, 6)],
             ["4", "4", "0", "0"],
             "the saved key counts are shown again",
         )
@@ -458,7 +458,7 @@ def match_without_stats() -> None:
         page = window.tabs.currentWidget()
         table = page._fup_match_table
         harness.eq(
-            [table.item(0, col).text() for col in (2, 3, 4, 5)],
+            [table.item(0, col).text() for col in (3, 4, 5, 6)],
             ["—", "—", "—", "—"],
             "missing counts are shown as unavailable, not recomputed",
         )
@@ -508,7 +508,7 @@ def match_pairs_without_reading() -> None:
         )
         table = page._fup_match_table
         harness.eq(
-            [table.item(0, col).text() for col in (2, 3, 4, 5)],
+            [table.item(0, col).text() for col in (3, 4, 5, 6)],
             ["—", "—", "—", "—"],
             "the counts stay empty until Check key overlap fills them",
         )
@@ -574,11 +574,12 @@ def channel_order_is_draggable() -> None:
         table = page._fup_features_table
         harness.eq(
             table.dragDropMode(),
-            QAbstractItemView.DragDropMode.InternalMove,
+            QAbstractItemView.DragDropMode.DragDrop,
             "the channels table accepts row drags",
         )
         # Drag the first channel below the second, as a drop would.
         feature_up_page._fup_move_feature(ctx, page, 0, 2)
+        harness.pump(150)  # the table rebuild is deferred past the drop
         harness.eq(
             [f["source"] for f in page._fup_params["features"]],
             ["perimeter", "area"],
@@ -641,14 +642,187 @@ def to_selection_prunes_pairings() -> None:
         harness.eq(page._fup_params.get("matches"), {})
         harness.eq(page._fup_params.get("match_stats"), {})
         table = page._fup_match_table
-        harness.eq(table.cellWidget(0, 1).currentData(), None)
+        harness.eq(table.cellWidget(0, 2).currentData(), None)
         harness.eq(
-            [table.item(0, col).text() for col in (2, 3, 4, 5)],
+            [table.item(0, col).text() for col in (3, 4, 5, 6)],
             ["", "", "", ""],
             "the row no longer shows counts for a removed To file",
         )
     finally:
         feature_up_page._widgets_picker._pick_items_dialog = original
+        harness.close_window(window)
+
+
+def _two_pair_project(case_id: str):
+    """A Map project with two From/To pairs, already matched."""
+    project = harness.new_project(case_id, rows=4)
+    pairs = []
+    for name in ("cells1", "cells2"):
+        to_path = project.data_dir / f"{name}.parquet"
+        from_path = project.data_dir / f"{name}_Mask.parquet"
+        pd.DataFrame({
+            "cell": np.arange(1, 5, dtype="int32"),
+            "x": np.arange(1, 5, dtype="int32"),
+            "y": np.arange(1, 5, dtype="int32"),
+        }).to_parquet(to_path, index=False)
+        pd.DataFrame({
+            "cell": np.arange(1, 5, dtype="int32"),
+            "area": np.arange(1, 5, dtype="float64"),
+        }).to_parquet(from_path, index=False)
+        pairs.append((from_path, to_path))
+    columns = project.load_columns()
+    for from_path, to_path in pairs:
+        columns[to_path.name] = ["cell", "x", "y"]
+        columns[from_path.name] = ["cell", "area"]
+    project.save_columns(columns)
+    records = project.workflow["tasks"][0]["params"]["processed"]
+    for name, (from_path, to_path) in (("cells1", pairs[0]), ("cells2", pairs[1])):
+        records.extend([
+            {"name": f"{name}.tiff", "source": f"C:/data/{name}.tiff",
+             "parquet": str(to_path), "rows": 4},
+            {"name": f"{name}_Mask", "source": f"C:/data/{name}_Mask",
+             "parquet": str(from_path), "rows": 4},
+        ])
+    task = harness.task_def(
+        "map", task_id="fup-two", name="Map",
+        params={
+            "from_files": [str(pairs[0][0]), str(pairs[1][0])],
+            "to_files": [str(pairs[0][1]), str(pairs[1][1])],
+            "key_from": "cell",
+            "key_to": "cell",
+            "features": [{"source": "area", "name": "area"}],
+            "matches": {
+                str(pairs[0][0]): str(pairs[0][1]),
+                str(pairs[1][0]): str(pairs[1][1]),
+            },
+        },
+    )
+    project.workflow["tasks"][0]["children"].append(task)
+    project.save()
+    return project, pairs
+
+
+@harness.case("mod.feature_up.check_selection", "L4", "feature_up",
+              tags=("fast",))
+def check_selection_controls_calculate() -> None:
+    """The first column checks rows; Calculate only processes checked rows."""
+    from PySide6.QtCore import Qt
+
+    project, pairs = _two_pair_project("feature_up_check")
+    (from1, to1), (from2, to2) = pairs
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fup-two", "map", "Map")
+    harness.pump(300)
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        table = page._fup_match_table
+        header = page._fup_match_header
+        harness.eq(
+            header.check_state(), Qt.CheckState.Checked,
+            "a fresh module checks every row",
+        )
+        harness.eq(table.rowCount(), 2)
+        harness.eq(
+            [table.item(row, 0).checkState() for row in range(2)],
+            [Qt.CheckState.Checked, Qt.CheckState.Checked],
+        )
+
+        feature_up_page._fup_set_rows_checked(
+            ctx, page, [0], Qt.CheckState.Unchecked
+        )
+        harness.eq(page._fup_params.get("unchecked"), [str(from1)])
+        harness.eq(header.check_state(), Qt.CheckState.PartiallyChecked)
+
+        # A Shift range applies the same state to every row in it.
+        feature_up_page._fup_set_rows_checked(
+            ctx, page, [0, 1], Qt.CheckState.Unchecked
+        )
+        harness.eq(
+            set(page._fup_params.get("unchecked")), {str(from1), str(from2)}
+        )
+        feature_up_page._fup_toggle_all_checked(ctx, page)
+        harness.eq(header.check_state(), Qt.CheckState.Checked)
+        harness.eq(page._fup_params.get("unchecked"), [])
+        feature_up_page._fup_toggle_all_checked(ctx, page)
+        harness.eq(header.check_state(), Qt.CheckState.Unchecked)
+
+        # Only the second row is checked when Calculate runs.
+        feature_up_page._fup_set_rows_checked(
+            ctx, page, [1], Qt.CheckState.Checked
+        )
+        with harness.patch_dialogs(
+            feature_up_page,
+            question=QMessageBox.StandardButton.Yes,
+            information=QMessageBox.StandardButton.Ok,
+        ):
+            feature_up_page._fup_calculate(ctx, page)
+        _wait_calc(page)
+        outputs = page._fup_params.get("outputs") or {}
+        harness.check(str(to2) in outputs, "the checked row was mapped")
+        harness.check(
+            str(to1) not in outputs, "the unchecked row was skipped"
+        )
+        feature_up_page._fup_save_now(ctx, page)
+    finally:
+        harness.close_window(window)
+
+    # Reopening restores the checked rows.
+    window = harness.new_window()
+    try:
+        harness.open_project(window, project)
+        window._open_module("fup-two", "map", "Map")
+        harness.pump(300)
+        page = window.tabs.currentWidget()
+        harness.eq(page._fup_params.get("unchecked"), [str(from1)])
+        table = page._fup_match_table
+        harness.eq(table.item(0, 0).checkState(), Qt.CheckState.Unchecked)
+        harness.eq(table.item(1, 0).checkState(), Qt.CheckState.Checked)
+    finally:
+        harness.close_window(window)
+
+
+@harness.case("mod.feature_up.status_column", "L4", "feature_up",
+              tags=("fast",))
+def status_column_tracks_outputs() -> None:
+    """The status column is filled on open and follows later edits."""
+    project, pairs = _two_pair_project("feature_up_status")
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fup-two", "map", "Map")
+    harness.pump(300)
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        table = page._fup_match_table
+        harness.wait_for(
+            lambda: table.item(0, 7) is not None
+            and table.item(0, 7).text() == "Not calculated",
+            timeout=20, message="the initial status",
+        )
+        with harness.patch_dialogs(
+            feature_up_page,
+            question=QMessageBox.StandardButton.Yes,
+            information=QMessageBox.StandardButton.Ok,
+        ):
+            feature_up_page._fup_calculate(ctx, page)
+        _wait_calc(page)
+        harness.wait_for(
+            lambda: table.item(0, 7) is not None
+            and table.item(0, 7).text() == "Up to date",
+            timeout=20, message="the up-to-date status",
+        )
+
+        # Renaming a channel makes the saved outputs stale.
+        page._fup_params["features"][0]["name"] = "area_new"
+        feature_up_page._fup_schedule_status_refresh(ctx, page, delay_ms=0)
+        harness.wait_for(
+            lambda: table.item(0, 7) is not None
+            and table.item(0, 7).text() == "Outdated - regenerate",
+            timeout=20, message="the outdated status",
+        )
+    finally:
         harness.close_window(window)
 
 

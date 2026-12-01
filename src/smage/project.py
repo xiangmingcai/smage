@@ -25,7 +25,7 @@ import numpy as np
 
 from smage.data import project_paths as _project_paths
 
-PROJECT_VERSION = "0.8.3"
+PROJECT_VERSION = "0.8.4"
 DATA_DIRNAME = "data"
 MANIFEST_FILENAME = "project.json"
 # Module types renamed after 0.7.x: "Feature Down" is now "Aggregation"

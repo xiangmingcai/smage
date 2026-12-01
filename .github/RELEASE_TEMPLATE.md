@@ -2,12 +2,13 @@
 
 ## Highlights
 
-- **Map**: drag a row in the **Channels to map** table to set the order of the
-  new columns; they are written to the To files and offered downstream in
-  that order.
-- Changing the **Data files** selection keeps what is still valid: retained
-  From files keep their pairing and key counts, and adding To files only adds
-  options. Deselecting a To file clears the pairings that pointed at it.
+- **Map**: the Match table has a check column — **Calculate** processes only
+  the checked rows (Shift-click selects a range, the header box selects all),
+  and a new **Status** column shows whether each row's output is up to date.
+- Statuses are computed in the background when the module opens and after
+  edits, so hundreds of large files stay responsive.
+- Dragging a row in **Channels to map** no longer loses the channel name and
+  no longer stalls on modules with many To files.
 
 ## Downloads
 
