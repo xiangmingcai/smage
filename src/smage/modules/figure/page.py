@@ -29,6 +29,8 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
     QDialog,
+    QDoubleSpinBox,
+    QFileDialog,
     QFrame,
     QGraphicsItem,
     QGraphicsRectItem,
@@ -43,6 +45,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMenu,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QRadioButton,
     QRubberBand,
@@ -99,7 +102,10 @@ from smage.widgets.plot_axes import (
 )
 from smage.widgets.resources import _lock_pixmap
 import copy
+import os
+from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 from smage.data import columns as _data_columns
 from smage.data import files as _data_files
 from smage.data import sampling as _data_sampling
@@ -594,6 +600,61 @@ class _OverlayLayerTable(QTableWidget):
         super().mouseReleaseEvent(event)
 
 
+_FIG_LOG_LIMIT = 500
+
+
+def _figure_log_panel(ctx, page, task_def) -> QWidget:
+    """The module log shown below the plot settings.
+
+    Its lines live in the Figure task's params, so they are saved with the
+    module and survive closing/reopening the page (and never get overwritten
+    by a settings rebuild).
+    """
+    panel = _widgets_panels._build_panel_frame(ctx)
+    lay = QVBoxLayout(panel)
+    lay.setContentsMargins(8, 6, 8, 8)
+    lay.setSpacing(4)
+    lay.addWidget(QLabel("<b>Log</b>"))
+    log = QPlainTextEdit()
+    log.setReadOnly(True)
+    log.setPlaceholderText("Batch save progress appears here…")
+    log.setStyleSheet(
+        "background: #1e1e1e; color: #d4d4d4; "
+        "font-family: Consolas, monospace; font-size: 9pt;"
+    )
+    lines = list((task_def.get("params") or {}).get("log") or [])
+    page._fig_log_lines = lines
+    for line in lines:
+        log.appendPlainText(line)
+    lay.addWidget(log, 1)
+    page._fig_log_edit = log
+    return panel
+
+
+def _figure_log(ctx, page, text) -> None:
+    """Append timestamped lines to the module log (stored in its params)."""
+    ts = datetime.now().strftime("%H:%M:%S")
+    lines = getattr(page, "_fig_log_lines", None)
+    if lines is None:
+        lines = []
+        page._fig_log_lines = lines
+    added = []
+    for line in str(text).splitlines():
+        if line.strip():
+            entry = f"[{ts}] {line}"
+            lines.append(entry)
+            added.append(entry)
+    if len(lines) > _FIG_LOG_LIMIT:
+        del lines[:-_FIG_LOG_LIMIT]
+    task_def = getattr(page, "_fig_task_def", None)
+    if task_def is not None:
+        task_def.setdefault("params", {})["log"] = list(lines)
+    box = getattr(page, "_fig_log_edit", None)
+    if box is not None:
+        for entry in added:
+            box.appendPlainText(entry)
+
+
 def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     """Build the Figure page: Figures canvas (3) | Settings (1)."""
     page = QWidget()
@@ -645,6 +706,7 @@ def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
 
     # Left: zoomable flow canvas (Word-like, auto-wrapping rows).
     fig_panel = _widgets_panels._build_panel_frame(ctx)
+    page._fig_panel = fig_panel
     fl = QVBoxLayout(fig_panel)
     fl.setContentsMargins(10, 10, 10, 10)
     fl.setSpacing(6)
@@ -662,7 +724,10 @@ def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     add_nxn.setToolTip(
         "Scatter matrix: one plot per variable pair below the diagonal"
     )
-    for button in (add_scatter, add_overlay, add_hist, add_image, add_nxn):
+    page._fig_add_buttons = [
+        add_scatter, add_overlay, add_hist, add_image, add_nxn,
+    ]
+    for button in page._fig_add_buttons:
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         header.addWidget(button)
     fl.addLayout(header)
@@ -676,7 +741,11 @@ def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     sl = QVBoxLayout(settings_panel)
     sl.setContentsMargins(10, 10, 10, 10)
     sl.setSpacing(6)
-    sl.addWidget(QLabel("<b>Settings</b>"))
+    settings_top = QWidget()
+    top_lay = QVBoxLayout(settings_top)
+    top_lay.setContentsMargins(0, 0, 0, 0)
+    top_lay.setSpacing(6)
+    top_lay.addWidget(QLabel("<b>Settings</b>"))
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -695,7 +764,19 @@ def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     settings_layout.setContentsMargins(0, 0, 0, 0)
     settings_layout.setSpacing(6)
     scroll.setWidget(host)
-    sl.addWidget(scroll, 1)
+    top_lay.addWidget(scroll, 1)
+    # Plot settings (top) and the module log (bottom) share the right panel,
+    # five to one by default.
+    right_split = QSplitter(Qt.Orientation.Vertical)
+    right_split.setChildrenCollapsible(False)
+    right_split.addWidget(settings_top)
+    right_split.addWidget(_figure_log_panel(ctx, page, task_def))
+    right_split.setStretchFactor(0, 5)
+    right_split.setStretchFactor(1, 1)
+    right_split.setSizes([500, 100])
+    sl.addWidget(right_split, 1)
+    page._fig_settings_top = settings_top
+    page._fig_right_split = right_split
 
     # Figures canvas (left) | settings (right), resizable; default 2:1.
     fig_splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -783,6 +864,20 @@ def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
         _figure_select(ctx, page, 0)
     else:
         _figure_rebuild_settings(ctx, page)
+    # A batch window outlives the page: when the module is reopened while it
+    # is still open, the new page starts locked again. The page is not in the
+    # registry yet, so lock its widgets directly.
+    batch = (getattr(ctx, "_figure_batch_windows", {}) or {}).get(
+        str(page._fig_task_id)
+    )
+    if batch is not None and not batch.is_closed():
+        page._fig_batch_active = True
+        fig_panel.setEnabled(False)
+        settings_top.setEnabled(False)
+        # It was hidden when the module closed; show it again with its page.
+        batch.show()
+        batch.raise_()
+        batch.activateWindow()
     return page
 
 
@@ -910,7 +1005,13 @@ def _figure_close(ctx, page) -> None:
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
+        # The module log is appended independently of the plot settings (a
+        # batch save may still be running); discarding the settings must not
+        # throw those lines away.
+        current_log = (page._fig_task_def.get("params") or {}).get("log")
         page._fig_task_def["params"] = page._fig_snapshot
+        if current_log is not None:
+            page._fig_task_def.setdefault("params", {})["log"] = current_log
     timer = getattr(page, "_fig_filter_timer", None)
     if timer is not None:
         timer.stop()
@@ -919,7 +1020,911 @@ def _figure_close(ctx, page) -> None:
         worker.stop()
     page._fig_hist_view = None
     page._fig_hist_sync_key = None
+    # The batch window follows the module: hide it (keeping its state) and
+    # show it again when the module is reopened.
+    batch = (getattr(ctx, "_figure_batch_windows", {}) or {}).get(
+        str(page._fig_task_id)
+    )
+    if batch is not None and not batch.is_closed():
+        batch.hide_for_module()
     ctx._close_module_page(page)
+
+
+# ---------------------------------------------------------------------------
+# Batch image export (Save batch… on an image plot)
+# ---------------------------------------------------------------------------
+
+def _figure_page_for(ctx, task_id):
+    """The open Figure page for `task_id`, or None."""
+    registry = getattr(ctx, "_module_registry", None) or {}
+    entry = registry.get(str(task_id))
+    if not isinstance(entry, dict):
+        return None
+    page = entry.get("page")
+    return page if page is not None else None
+
+
+def _figure_batch_lock(ctx, task_id, locked) -> None:
+    """Disable the figure widgets while its batch window is open.
+
+    The module toolbar (Save / Close) and the log stay usable; the canvas,
+    the add-plot buttons and the plot settings are disabled.
+    """
+    page = _figure_page_for(ctx, task_id)
+    if page is None:
+        return
+    try:
+        page._fig_batch_active = bool(locked)
+        panel = getattr(page, "_fig_panel", None)
+        if panel is not None:
+            panel.setEnabled(not locked)
+        top = getattr(page, "_fig_settings_top", None)
+        if top is not None:
+            top.setEnabled(not locked)
+    except RuntimeError:
+        pass  # the page is being deleted
+
+
+def _figure_batch_log(ctx, task_id, text) -> None:
+    """Append lines to a Figure module's persisted log.
+
+    Works while the module is closed: the lines go straight to the task's
+    params (and to the open page's widget when there is one).
+    """
+    ts = datetime.now().strftime("%H:%M:%S")
+    task = ctx._find_task_by_id(str(task_id))
+    params = task.setdefault("params", {}) if isinstance(task, dict) else {}
+    lines = list(params.get("log") or [])
+    added = []
+    for line in str(text).splitlines():
+        if line.strip():
+            entry = f"[{ts}] {line}"
+            lines.append(entry)
+            added.append(entry)
+    if len(lines) > _FIG_LOG_LIMIT:
+        del lines[:-_FIG_LOG_LIMIT]
+    if params:
+        params["log"] = lines
+    page = _figure_page_for(ctx, task_id)
+    if page is None:
+        return
+    try:
+        page._fig_log_lines = list(lines)
+        box = getattr(page, "_fig_log_edit", None)
+        if box is not None:
+            for entry in added:
+                box.appendPlainText(entry)
+    except RuntimeError:
+        pass
+
+
+def _figure_batch_widget_discard(widget) -> None:
+    """Free a hidden export plot and its composited image array."""
+    if widget is None:
+        return
+    try:
+        widget._img_data = None
+        widget.setParent(None)
+        widget.deleteLater()
+    except RuntimeError:
+        pass
+
+
+def _figure_batch_safe_unlink(path) -> None:
+    if not path:
+        return
+    try:
+        Path(path).unlink()
+    except OSError:
+        pass
+
+
+class _FigureBatchCancelled(Exception):
+    """The batch was paused or closed while a file was being prepared."""
+
+
+class _FigureBatchDialog(QDialog):
+    """Non-modal PDF batch export of one image plot.
+
+    One file is processed per event-loop turn (`filter` → `render` →
+    `export`), so the window stays responsive and Pause can abandon the
+    current file before it is written.
+    """
+
+    def __init__(self, ctx, task_id, plot_template, parent=None):
+        super().__init__(parent)
+        self._ctx = ctx
+        self._task_id = str(task_id)
+        self._plot = copy.deepcopy(plot_template)
+        self._closed = False
+        self._running = False
+        self._paused = False
+        self._queue = []
+        self._records = {}
+        self._selected = []
+        self._index = 0
+        self._timed_index = -1
+        self._file_started = 0.0
+        self._saved = []
+        self._failed = []
+        self._stage = "filter"
+        self._filter_ok = False
+        self._filter_logged = set()
+        self._widget = None
+        self._temp_path = None
+        self.setWindowTitle("Save image batch")
+        self.setModal(False)
+        self.setMinimumWidth(520)
+        self._build()
+        self._load_files()
+        # Size to the content: a roomy fixed height left the controls spread
+        # out with dead space between them.
+        self.adjustSize()
+        self.resize(max(560, self.width()), self.height())
+
+    def is_closed(self) -> bool:
+        return self._closed
+
+    def hide_for_module(self) -> None:
+        """The Figure module is closing: hide without losing the batch.
+
+        The window follows its module: reopening the module shows it again.
+        A running batch pauses, so files are not saved while it is hidden.
+        """
+        if self._running and not self._paused:
+            self._on_pause()
+        self.hide()
+
+    def force_close(self) -> None:
+        """Close silently (the project is being switched or closed)."""
+        self._closed = True
+        self._running = False
+        _figure_batch_safe_unlink(self._temp_path)
+        self._temp_path = None
+        if self._widget is not None:
+            _figure_batch_widget_discard(self._widget)
+            self._widget = None
+        windows = getattr(self._ctx, "_figure_batch_windows", None)
+        if windows is not None and windows.get(self._task_id) is self:
+            windows.pop(self._task_id, None)
+        _figure_batch_lock(self._ctx, self._task_id, False)
+        self.hide()
+        self.deleteLater()
+
+    # -- construction ------------------------------------------------------
+    def _build(self) -> None:
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(8)
+
+        lay.addWidget(QLabel("<b>Samples</b>"))
+        pick = QHBoxLayout()
+        self._pick_btn = QPushButton("Select samples…")
+        self._pick_btn.clicked.connect(lambda _=False: self._choose_samples())
+        pick.addWidget(self._pick_btn)
+        self._pick_count = QLabel("0 samples selected")
+        self._pick_count.setStyleSheet("color: #6b7785;")
+        pick.addWidget(self._pick_count)
+        pick.addStretch()
+        lay.addLayout(pick)
+        # The chosen samples, in a fixed-height scrollable list.
+        self._sample_list = QListWidget()
+        self._sample_list.setSelectionMode(
+            QAbstractItemView.SelectionMode.NoSelection
+        )
+        self._sample_list.setFixedHeight(110)
+        lay.addWidget(self._sample_list)
+
+        form = QGridLayout()
+        form.setHorizontalSpacing(8)
+        form.setVerticalSpacing(6)
+        form.addWidget(QLabel("Resolution"), 0, 0)
+        self._resolution_field = QDoubleSpinBox()
+        self._resolution_field.setRange(0.01, 1.0)
+        self._resolution_field.setDecimals(2)
+        self._resolution_field.setSingleStep(0.05)
+        self._resolution_field.setValue(1.0)
+        self._resolution_field.setToolTip(
+            "Output pixels = original image pixels × this factor"
+        )
+        form.addWidget(self._resolution_field, 0, 1)
+        form.addWidget(QLabel("File suffix"), 1, 0)
+        self._suffix_field = QLineEdit()
+        self._suffix_field.setPlaceholderText("e.g. _unmixed")
+        form.addWidget(self._suffix_field, 1, 1)
+        form.addWidget(QLabel("Folder"), 2, 0)
+        self._folder_field = QLineEdit()
+        self._folder_field.setReadOnly(True)
+        self._folder_field.setPlaceholderText("Choose an empty folder…")
+        form.addWidget(self._folder_field, 2, 1)
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(lambda _=False: self._choose_folder())
+        form.addWidget(browse, 2, 2)
+        lay.addLayout(form)
+
+        buttons = QHBoxLayout()
+        self._start_btn = QPushButton("Start")
+        self._pause_btn = QPushButton("Pause")
+        self._continue_btn = QPushButton("Continue")
+        close_btn = QPushButton("Close")
+        self._start_btn.clicked.connect(lambda _=False: self._on_start())
+        self._pause_btn.clicked.connect(lambda _=False: self._on_pause())
+        self._continue_btn.clicked.connect(lambda _=False: self._on_continue())
+        close_btn.clicked.connect(self.close)
+        for button in (self._start_btn, self._pause_btn,
+                       self._continue_btn, close_btn):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            buttons.addWidget(button)
+        buttons.addStretch()
+        lay.addLayout(buttons)
+
+        self._status = QLabel("")
+        self._status.setStyleSheet("color: #6b7785;")
+        lay.addWidget(self._status)
+        self._set_buttons()
+
+    def _load_files(self) -> None:
+        records = _data_files._available_files(self._ctx, self._task_id)
+        for rec in records:
+            path = rec.get("parquet")
+            if not path:
+                continue
+            name = str(rec.get("name") or Path(str(path)).name)
+            self._records[str(path)] = name
+        self._selected = list(self._records)
+        self._refresh_samples()
+
+    def _refresh_samples(self) -> None:
+        self._sample_list.clear()
+        for path in self._selected:
+            self._sample_list.addItem(self._records.get(path, Path(path).name))
+        count = len(self._selected)
+        self._pick_count.setText(
+            f"{count} sample{'s' if count != 1 else ''} selected"
+        )
+
+    def _choose_samples(self) -> None:
+        by_name = {}
+        for path, name in self._records.items():
+            by_name.setdefault(name, path)
+        names = list(by_name)
+        current = [
+            self._records.get(path, Path(path).name)
+            for path in self._selected
+        ]
+        chosen = _widgets_picker._pick_items_dialog(
+            self._ctx, "Select samples", names, current, "Filter samples…"
+        )
+        if chosen is None:
+            return
+        self._selected = [
+            by_name[name] for name in chosen if name in by_name
+        ]
+        self._refresh_samples()
+
+    def _checked_paths(self) -> list:
+        return list(self._selected)
+
+    def _choose_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(
+            self, "Choose an empty folder for the PDFs"
+        )
+        if folder:
+            self._folder_field.setText(folder)
+
+    def _set_buttons(self) -> None:
+        self._start_btn.setEnabled(not self._running)
+        self._pause_btn.setEnabled(self._running and not self._paused)
+        self._continue_btn.setEnabled(self._running and self._paused)
+
+    # -- start / pause / continue -----------------------------------------
+    def _on_start(self) -> None:
+        if self._running:
+            return
+        selected = self._checked_paths()
+        if not selected:
+            QMessageBox.information(
+                self, "Save batch", "Select at least one sample."
+            )
+            return
+        folder = self._folder_field.text().strip()
+        if not folder or not os.path.isdir(folder):
+            QMessageBox.information(
+                self, "Save batch", "Choose an existing empty folder."
+            )
+            return
+        try:
+            empty = not os.listdir(folder)
+        except OSError as exc:
+            QMessageBox.warning(self, "Save batch", str(exc))
+            return
+        if not empty:
+            QMessageBox.information(
+                self, "Save batch", "The chosen folder must be empty."
+            )
+            return
+        self._queue = list(selected)
+        self._index = 0
+        self._timed_index = -1
+        self._saved = []
+        self._failed = []
+        self._stage = "filter"
+        self._widget = None
+        self._temp_path = None
+        self._filter_logged = set()
+        self._running = True
+        self._paused = False
+        self._set_buttons()
+        _figure_batch_log(
+            self._ctx, self._task_id,
+            f"Batch save started: {len(self._queue)} file(s) → {folder}",
+        )
+        self._status.setText(f"0 / {len(self._queue)} saved")
+        QTimer.singleShot(0, self, self._step)
+
+    def _on_pause(self) -> None:
+        if not self._running or self._paused:
+            return
+        self._paused = True
+        self._set_buttons()
+        _figure_batch_log(self._ctx, self._task_id, "Paused")
+
+    def _on_continue(self) -> None:
+        if not self._running or not self._paused:
+            return
+        self._paused = False
+        # The interrupted file starts over, so nothing is half-saved.
+        self._stage = "filter"
+        self._set_buttons()
+        _figure_batch_log(self._ctx, self._task_id, "Continuing")
+        QTimer.singleShot(0, self, self._step)
+
+    # -- worker loop -------------------------------------------------------
+    def _step(self) -> None:
+        if self._closed or not self._running or self._paused:
+            return
+        if self._index >= len(self._queue):
+            self._finish()
+            return
+        path = self._queue[self._index]
+        name = self._records.get(path) or Path(path).name
+        if self._timed_index != self._index:
+            from time import perf_counter
+            self._timed_index = self._index
+            self._file_started = perf_counter()
+            _figure_batch_log(
+                self._ctx, self._task_id,
+                f"Saving {self._index + 1}/{len(self._queue)}: {name}",
+            )
+        if self._stage == "filter":
+            self._step_filter(path, name)
+        elif self._stage == "render":
+            self._step_render(path, name)
+        else:
+            self._step_export(path, name)
+
+    def _poll_filter_worker(self) -> None:
+        worker = getattr(self._ctx, "_image_filter_worker_obj", None)
+        if worker is None:
+            return
+        cache = getattr(self._ctx, "_image_filter_cache", None)
+        if cache is None:
+            cache = {}
+            self._ctx._image_filter_cache = cache
+        pending = getattr(self._ctx, "_image_filter_pending", None)
+        if pending is None:
+            pending = {}
+            self._ctx._image_filter_pending = pending
+        for key, result in worker.poll():
+            cache[key] = result
+            pending.pop(key, None)
+
+    def _step_filter(self, path, name) -> None:
+        self._poll_filter_worker()
+        self._filter_ok = False
+        f = self._plot.get("filter")
+        if not f:
+            self._stage = "render"
+            QTimer.singleShot(0, self, self._step)
+            return
+        try:
+            error = _figure_image_filter_error(self._ctx, f, path)
+        except Exception as exc:  # noqa: BLE001
+            error = str(exc)
+        if error:
+            self._log_filter_skip(name, error)
+            self._stage = "render"
+            QTimer.singleShot(0, self, self._step)
+            return
+        key = (path, (f.get("task_id"), f.get("gate_id")))
+        cache = getattr(self._ctx, "_image_filter_cache", {}) or {}
+        if key in cache:
+            result = cache[key]
+            if isinstance(result, str) or result is None:
+                self._log_filter_skip(
+                    name, result or "the selection could not be computed"
+                )
+            else:
+                self._filter_ok = True
+            self._stage = "render"
+            QTimer.singleShot(0, self, self._step)
+            return
+        if path not in self._filter_logged:
+            self._filter_logged.add(path)
+            _figure_batch_log(
+                self._ctx, self._task_id, f"{name}: applying filter…"
+            )
+        self._request_filter(path, f, key)
+        QTimer.singleShot(100, self, self._step)
+
+    def _log_filter_skip(self, name, reason) -> None:
+        _figure_batch_log(
+            self._ctx, self._task_id,
+            f"{name}: filter not applied ({reason})",
+        )
+
+    def _request_filter(self, path, f, key) -> None:
+        ctx = self._ctx
+        pending = getattr(ctx, "_image_filter_pending", None)
+        if pending is None:
+            pending = {}
+            ctx._image_filter_pending = pending
+        if key in pending:
+            return
+        worker = ctx._image_filter_worker()
+        gating_task = ctx._find_task_by_id(f.get("task_id"))
+        gates = ctx._gating_gates_for(gating_task, path)
+        stages = ctx._map_stages(f.get("task_id"), parquet_path=path)
+        base_columns = set(
+            ctx._column_index.get(ctx._rel_data_key(path), [])
+        )
+        entry = ctx._ensure_image_index(path) or {}
+        manifest = entry.get("manifest") or {}
+        height = int(round(
+            float(manifest.get("ymax", 0)) - float(manifest.get("ymin", 0))
+        )) + 1
+        width = int(round(
+            float(manifest.get("xmax", 0)) - float(manifest.get("xmin", 0))
+        )) + 1
+        blocks = [info["block"] for info in manifest.get("levels", [])]
+        pending[key] = True
+        worker.request(
+            key, path, gates, f.get("gate_id"), stages, base_columns,
+            height, width, blocks,
+            origin=(manifest.get("xmin", 0), manifest.get("ymin", 0)),
+        )
+
+    def _step_render(self, path, name) -> None:
+        try:
+            widget = self._build_full_widget(path, name)
+        except _FigureBatchCancelled:
+            if self._closed:
+                return
+            _figure_batch_log(
+                self._ctx, self._task_id, f"{name}: paused, not saved"
+            )
+            self._stage = "filter"
+            return
+        except Exception as exc:  # noqa: BLE001
+            self._fail(name, exc)
+            return
+        if self._closed:
+            _figure_batch_widget_discard(widget)
+            return
+        # A Pause clicked while the image was rasterised is delivered here;
+        # the file is abandoned unsaved and restarted on Continue.
+        QApplication.processEvents()
+        if self._paused or self._closed:
+            _figure_batch_widget_discard(widget)
+            _figure_batch_log(
+                self._ctx, self._task_id, f"{name}: paused, not saved"
+            )
+            self._stage = "filter"
+            return
+        self._widget = widget
+        self._stage = "export"
+        QTimer.singleShot(0, self, self._step)
+
+    # Output rows composed per event-loop turn. Bands keep the window
+    # responsive while a very large image is rasterised.
+    _BAND_PIXELS = 320
+
+    def _hidden_plot(self, plot):
+        ctx = self._ctx
+        widget = _widgets_plot_renderer._figure_make_plot_widget(ctx, plot)
+        legend = _widgets_plot_renderer._figure_attach_legend(ctx, widget)
+        widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+        if legend is not None:
+            # The legend is created without a parent; left top-level it would
+            # be shown as its own small window for the hidden export plot.
+            legend.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+            legend.setParent(widget)
+        widget.show()
+        return widget
+
+    def _build_full_widget(self, path, name):
+        ctx = self._ctx
+        plot = copy.deepcopy(self._plot)
+        plot["file"] = path
+        plot["file_name"] = name
+        if not (self._filter_ok and plot.get("filter")):
+            plot["filter"] = None
+        entry = ctx._ensure_image_index(path) or {}
+        manifest = entry.get("manifest") or {}
+        if not manifest:
+            raise RuntimeError("no image index; re-import this file")
+        xmin = float(manifest["xmin"])
+        ymin = float(manifest["ymin"])
+        img_w = int(round(float(manifest["xmax"]) - xmin)) + 1
+        img_h = int(round(float(manifest["ymax"]) - ymin)) + 1
+        resolution = float(self._resolution_field.value())
+        target_w = max(1, int(round(img_w * resolution)))
+        target_h = max(1, int(round(img_h * resolution)))
+        comp = self._hidden_plot(plot)
+        try:
+            extra_w, extra_h = self._measure_chrome(comp, plot)
+            rgba, rendered = self._compose_bands(
+                comp, plot, manifest, xmin, ymin,
+                target_w, target_h, extra_w, extra_h,
+            )
+        finally:
+            _figure_batch_widget_discard(comp)
+        if rgba is None:
+            raise _FigureBatchCancelled()
+        widget = self._hidden_plot(plot)
+        self._install_image(
+            widget, plot, manifest, rgba, rendered,
+            target_w, target_h, extra_w, extra_h,
+        )
+        self._log_missing_channels(name, plot, rendered)
+        return widget
+
+    def _measure_chrome(self, widget, plot):
+        """Width/height of the axes, title and text around the ViewBox."""
+        widget.resize(320, 240)
+        widget.show()
+        self._render_clone(self._ctx, plot, widget)
+        rect = widget.getPlotItem().getViewBox().sceneBoundingRect()
+        return (widget.width() - rect.width(),
+                widget.height() - rect.height())
+
+    def _compose_bands(self, widget, plot, manifest, xmin, ymin,
+                       target_w, target_h, extra_w, extra_h):
+        """Rasterise the whole image, one horizontal band per loop turn."""
+        import math
+
+        import numpy as np
+
+        ctx = self._ctx
+        img_w_data = float(manifest["xmax"]) - xmin + 1.0
+        img_h_data = float(manifest["ymax"]) - ymin + 1.0
+        resolution = float(self._resolution_field.value())
+        full = np.zeros((target_h, target_w, 4), dtype=np.uint8)
+        rendered = set()
+        vb = widget.getPlotItem().getViewBox()
+        vb.disableAutoRange()
+        # The on-screen aspect lock only matters for display; without it each
+        # band's view range is exactly the rows requested here.
+        vb.setAspectLocked(False)
+        bands = max(1, int(math.ceil(target_h / float(self._BAND_PIXELS))))
+        for index in range(bands):
+            if self._closed or self._paused:
+                return None, rendered
+            row0 = int(round(index * target_h / bands))
+            row1 = int(round((index + 1) * target_h / bands))
+            if row1 <= row0:
+                continue
+            y0 = ymin + row0 / resolution
+            y1 = min(ymin + img_h_data, ymin + row1 / resolution)
+            widget.resize(
+                max(1, int(round(target_w + extra_w))),
+                max(1, int(round((row1 - row0) + extra_h))),
+            )
+            vb.setRange(
+                xRange=(xmin, xmin + img_w_data),
+                yRange=(y0, y1), padding=0,
+            )
+            self._render_clone(ctx, plot, widget)
+            data = getattr(widget, "_img_data", None)
+            image = getattr(widget, "_img_item", None)
+            if data is not None and image is not None:
+                # The item transform carries the data rect set by setRect;
+                # scene coordinates would already be scaled by the view.
+                rect = image.transform().mapRect(image.boundingRect())
+                block = self._resample_band(
+                    data, rect, xmin, ymin, row0, row1,
+                    target_w, resolution,
+                )
+                if block is not None:
+                    full[row0:row1, :, :] = block
+                probe = getattr(widget, "_image_probe", None) or {}
+                for layer in probe.get("layers") or []:
+                    rendered.add(str(layer.get("channel")))
+            # Keep the window alive between bands.
+            QApplication.processEvents()
+        return full, rendered
+
+    @staticmethod
+    def _resample_band(data, rect, xmin, ymin, row0, row1,
+                       target_w, resolution):
+        """Average one band raster into the target pixel grid.
+
+        The renderer's cells are not guaranteed to match the output pixels
+        (its spacing comes from the widget size, and a pyramid level may be
+        coarser), so copying them 1:1 would place the band at the wrong
+        scale — at low resolutions that split the image apart. Each target
+        pixel averages every source cell whose centre it covers.
+        """
+        import numpy as np
+
+        if rect is None or rect.width() <= 0 or rect.height() <= 0:
+            return None
+        src_h, src_w = int(data.shape[0]), int(data.shape[1])
+        if src_h <= 0 or src_w <= 0:
+            return None
+        y_edges = (
+            (ymin + np.arange(row0, row1 + 1, dtype="float64") / resolution)
+            - rect.top()
+        ) / rect.height() * src_h
+        x_edges = (
+            (xmin + np.arange(target_w + 1, dtype="float64") / resolution)
+            - rect.left()
+        ) / rect.width() * src_w
+        r0 = np.clip(np.floor(y_edges[:-1]).astype(np.int64), 0, src_h)
+        r1 = np.clip(np.ceil(y_edges[1:]).astype(np.int64), 0, src_h)
+        c0 = np.clip(np.floor(x_edges[:-1]).astype(np.int64), 0, src_w)
+        c1 = np.clip(np.ceil(x_edges[1:]).astype(np.int64), 0, src_w)
+        ok_rows = r1 > r0
+        ok_cols = c1 > c0
+        if not ok_rows.any() or not ok_cols.any():
+            return None
+        r1 = np.maximum(r1, r0)
+        c1 = np.maximum(c1, c0)
+        values = data.astype(np.float64, copy=False)
+        cum = np.empty((src_h + 1, src_w + 1, data.shape[2]), dtype=np.float64)
+        cum[0, :, :] = 0.0
+        cum[:, 0, :] = 0.0
+        cum[1:, 1:, :] = values.cumsum(axis=0).cumsum(axis=1)
+        sums = (
+            cum[np.ix_(r1, c1)] - cum[np.ix_(r0, c1)]
+            - cum[np.ix_(r1, c0)] + cum[np.ix_(r0, c0)]
+        )
+        counts = (r1 - r0)[:, None] * (c1 - c0)[None, :]
+        block = sums / np.maximum(counts, 1)[..., None]
+        block[~ok_rows, :, :] = 0.0
+        block[:, ~ok_cols, :] = 0.0
+        return np.clip(block, 0.0, 255.0).astype(np.uint8)
+
+    def _install_image(self, widget, plot, manifest, rgba, rendered,
+                       target_w, target_h, extra_w, extra_h) -> None:
+        import pyqtgraph as pg
+
+        xmin = float(manifest["xmin"])
+        ymin = float(manifest["ymin"])
+        xmax = float(manifest["xmax"])
+        ymax = float(manifest["ymax"])
+        img = pg.ImageItem(axisOrder="row-major")
+        widget.addItem(img)
+        img.setImage(rgba, autoLevels=False)
+        widget._img_data = rgba
+        img.setRect(QRectF(xmin, ymin, xmax - xmin + 1, ymax - ymin + 1))
+        widget._img_item = img
+        widget._img_path = plot.get("file")
+        widget._img_fitted = True
+        widget._img_extent = (xmin, xmax, ymin, ymax)
+        widget.resize(max(1, int(round(target_w + extra_w))),
+                      max(1, int(round(target_h + extra_h))))
+        widget.show()
+        vb = widget.getPlotItem().getViewBox()
+        vb.setAspectLocked(True)
+        vb.disableAutoRange()
+        vb.setRange(xRange=(xmin, xmax), yRange=(ymin, ymax), padding=0)
+        _widgets_plot_renderer._figure_apply_display_options(
+            self._ctx, plot, widget
+        )
+        layers = [
+            {
+                "parameter": layer.get("parameter"),
+                "color": tuple(layer.get("color", (255, 255, 255))),
+                "name": str(layer.get("name") or layer.get("parameter")),
+            }
+            for layer in plot.get("layers") or []
+            if layer.get("visible", True)
+            and str(layer.get("parameter")) in rendered
+        ]
+        _figure_update_image_legend(
+            self._ctx, widget, layers,
+            show=plot.get("show_legend", True),
+        )
+        legend = getattr(widget, "_legend_widget", None)
+        if legend is not None:
+            legend.adjustSize()
+            legend.resize(legend.sizeHint())
+
+    def _render_clone(self, ctx, plot, widget) -> None:
+        with _defer_gc():
+            _widgets_plot_renderer._figure_render_image(
+                ctx, plot, widget,
+                column_transforms={}, task_id=self._task_id,
+            )
+
+    def _log_missing_channels(self, name, plot, rendered) -> None:
+        for layer in plot.get("layers") or []:
+            if not layer.get("visible", True):
+                continue
+            channel = layer.get("parameter")
+            if channel and str(channel) not in rendered:
+                _figure_batch_log(
+                    self._ctx, self._task_id,
+                    f"{name}: channel '{channel}' not available; "
+                    "saved with the remaining channels",
+                )
+
+    def _step_export(self, path, name) -> None:
+        widget = self._widget
+        if widget is None:
+            self._stage = "render"
+            QTimer.singleShot(0, self, self._step)
+            return
+        folder = Path(self._folder_field.text().strip())
+        final_path = self._output_path(folder, name)
+        temp_path = folder / f".{final_path.stem}.{uuid4().hex[:8]}.part.pdf"
+        self._temp_path = temp_path
+        try:
+            ok = _widgets_plot_export._plot_export_pdf(
+                widget, str(temp_path), raster_scale=1.0
+            )
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            error = str(exc)
+        else:
+            error = ""
+        if self._closed:
+            _figure_batch_safe_unlink(temp_path)
+            self._temp_path = None
+            return
+        # Deliver a Pause/Close clicked while the PDF was being written; a
+        # paused file is discarded and restarted on Continue.
+        QApplication.processEvents()
+        if self._paused or self._closed:
+            _figure_batch_safe_unlink(temp_path)
+            self._temp_path = None
+            _figure_batch_widget_discard(widget)
+            self._widget = None
+            self._stage = "filter"
+            _figure_batch_log(
+                self._ctx, self._task_id, f"{name}: paused, not saved"
+            )
+            return
+        if not ok:
+            _figure_batch_safe_unlink(temp_path)
+            self._temp_path = None
+            _figure_batch_widget_discard(widget)
+            self._widget = None
+            self._fail(name, error or "could not write the PDF")
+            return
+        try:
+            os.replace(temp_path, final_path)
+        except OSError as exc:
+            _figure_batch_safe_unlink(temp_path)
+            self._temp_path = None
+            _figure_batch_widget_discard(widget)
+            self._widget = None
+            self._fail(name, exc)
+            return
+        self._temp_path = None
+        _figure_batch_widget_discard(widget)
+        self._widget = None
+        self._saved.append(str(final_path))
+        from time import perf_counter
+        elapsed = perf_counter() - (self._file_started or perf_counter())
+        _figure_batch_log(
+            self._ctx, self._task_id,
+            f"Saved {self._index + 1}/{len(self._queue)}: "
+            f"{final_path.name} ({elapsed:.1f} s)",
+        )
+        self._status.setText(
+            f"{len(self._saved)} / {len(self._queue)} saved"
+            + (f", {len(self._failed)} failed" if self._failed else "")
+        )
+        self._index += 1
+        self._stage = "filter"
+        QTimer.singleShot(0, self, self._step)
+
+    def _output_path(self, folder: Path, name: str) -> Path:
+        suffix = self._suffix_field.text().strip()
+        base = _widgets_plot_export._plot_export_safe_name(f"{name}{suffix}")
+        path = folder / f"{base}.pdf"
+        index = 2
+        while path.exists():
+            path = folder / f"{base} ({index}).pdf"
+            index += 1
+        return path
+
+    def _fail(self, name, exc) -> None:
+        self._failed.append((name, str(exc)))
+        _figure_batch_log(
+            self._ctx, self._task_id, f"Failed: {name}: {exc}"
+        )
+        self._index += 1
+        self._stage = "filter"
+        QTimer.singleShot(0, self, self._step)
+
+    def _finish(self) -> None:
+        self._running = False
+        self._paused = False
+        self._stage = "filter"
+        self._set_buttons()
+        message = f"Batch finished: {len(self._saved)} file(s) saved"
+        if self._failed:
+            message += f", {len(self._failed)} failed"
+        _figure_batch_log(self._ctx, self._task_id, message)
+        self._status.setText(message)
+
+    # -- close -------------------------------------------------------------
+    def _confirm_close(self) -> bool:
+        all_saved = (
+            bool(self._queue)
+            and self._index >= len(self._queue)
+            and not self._failed
+        )
+        if all_saved:
+            QMessageBox.information(
+                self, "Save batch",
+                "All files have been saved. The window can be closed.",
+            )
+            return True
+        reply = QMessageBox.warning(
+            self, "Save batch",
+            "Not every file has been saved.\n"
+            "PDFs that were already written are kept, but this window's "
+            "settings and progress will be lost.\n\nClose anyway?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        if not self._confirm_close():
+            event.ignore()
+            return
+        self._closed = True
+        self._running = False
+        _figure_batch_safe_unlink(self._temp_path)
+        self._temp_path = None
+        if self._widget is not None:
+            _figure_batch_widget_discard(self._widget)
+            self._widget = None
+        windows = getattr(self._ctx, "_figure_batch_windows", None)
+        if windows is not None and windows.get(self._task_id) is self:
+            windows.pop(self._task_id, None)
+        _figure_batch_lock(self._ctx, self._task_id, False)
+        event.accept()
+
+
+def _figure_batch_open(ctx, page, index: int) -> None:
+    """Open (or raise) the batch window for one image plot."""
+    if not (0 <= index < len(page._fig_plots)):
+        return
+    plot = page._fig_plots[index]
+    if plot.get("type") != "image":
+        return
+    task_id = str(page._fig_task_id)
+    windows = getattr(ctx, "_figure_batch_windows", None)
+    if windows is None:
+        windows = {}
+        ctx._figure_batch_windows = windows
+    existing = windows.get(task_id)
+    if existing is not None and not existing.is_closed():
+        existing.show()
+        existing.raise_()
+        existing.activateWindow()
+        return
+    dialog = _FigureBatchDialog(ctx, task_id, plot, ctx.host)
+    windows[task_id] = dialog
+    _figure_batch_lock(ctx, task_id, True)
+    dialog.show()
+    dialog.raise_()
+    dialog.activateWindow()
 
 
 def _figure_update_save_btn(ctx, page) -> None:
@@ -1079,6 +2084,15 @@ def _figure_card_context_menu(ctx, page, index, global_pos) -> None:
         "Save this plot as currently shown (zoom included): an editable PDF "
         "with vector axes and text, or a PNG/JPEG image"
     )
+    save_batch = None
+    clicked_plot = (
+        page._fig_plots[index] if index < len(page._fig_plots) else {}
+    )
+    if len(selected) == 1 and clicked_plot.get("type") == "image":
+        save_batch = menu.addAction("Save batch…")
+        save_batch.setToolTip(
+            "Save this image plot as one full-image PDF per data file"
+        )
     _debug_log(f"card menu: index={index} selected={selected} plots={len(page._fig_plots)}")
     chosen = menu.exec(global_pos)
     _debug_log(f"card menu chose: {chosen.text() if chosen is not None else None}")
@@ -1092,6 +2106,8 @@ def _figure_card_context_menu(ctx, page, index, global_pos) -> None:
         _figure_permute(ctx, page, selected[0])
     elif chosen is save_as:
         _figure_save_plot_as(ctx, page, index)
+    elif save_batch is not None and chosen is save_batch:
+        _figure_batch_open(ctx, page, index)
 
 
 def _figure_export_name(plot_dict: dict) -> str:
@@ -2821,7 +3837,8 @@ def _figure_rebuild_settings_single(ctx, page) -> None:
         h = height_field.value()
         if not h or img_w <= 0 or img_h <= 0:
             return
-        w_new = int(round(h * img_h / img_w)) + _legend_extra()
+        # Width follows the image's width/height ratio (H stays unchanged).
+        w_new = int(round(h * img_w / img_h)) + _legend_extra()
         w_new = max(200, min(4000, w_new))
         plot_dict["size"] = [w_new, int(h)]
         width_field.set_value(w_new)
@@ -4105,7 +5122,7 @@ def _figure_rebuild_settings_multi(ctx, page) -> None:
                 height = int(size[1])
                 if height <= 0 or img_w <= 0 or img_h <= 0:
                     continue
-                width = int(round(height * img_h / img_w)) + legend_extra(i)
+                width = int(round(height * img_w / img_h)) + legend_extra(i)
                 width = max(200, min(4000, width))
                 _figure_resize_card(ctx, page, i, width, height)
             sync_size_fields()

@@ -61,11 +61,18 @@ def add_parquet(project, name: str, frame: pd.DataFrame) -> str:
 
 
 def image_project(case_id: str, tasks=(), size: int = 32,
-                  squares=((5, 10), (20, 25)), value: int = 200):
-    """A project holding one synthetic nuclei image, already indexed."""
+                  squares=((5, 10), (20, 25)), value: int = 200,
+                  height: int | None = None):
+    """A project holding one synthetic nuclei image, already indexed.
+
+    ``size`` is the width; ``height`` overrides the height (square by
+    default), so a test can build an image with a known aspect ratio.
+    """
     project = harness.new_project(case_id, rows=1)
     image = project.path.parent / "nuclei.tif"
-    stack = np.zeros((1, size, size), dtype=np.uint8)
+    width = int(size)
+    height = int(size if height is None else height)
+    stack = np.zeros((1, height, width), dtype=np.uint8)
     for low, high in squares:
         stack[0, low:high, low:high] = value
     tifffile.imwrite(image, stack, metadata={"axes": "CYX"})

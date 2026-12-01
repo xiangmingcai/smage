@@ -156,6 +156,45 @@ def region_tree() -> None:
         e2e.close_window(window)
 
 
+@harness.case("mod.region.add_region", "L4", "region", tags=("fast",))
+def add_region_is_local() -> None:
+    """Add New Region inserts one row without scanning the whole project."""
+    project, _parquet, _task, _figure = _region_project("region_add")
+    window = e2e.open_window(project)
+    try:
+        ctx = window._ctx
+        page = e2e.open_page(window, "reg-1", "region", "Region")
+        calls = []
+        original = _region_page._region_channel_names_in_use
+        _region_page._region_channel_names_in_use = (
+            lambda c: calls.append(1) or original(c)
+        )
+        try:
+            _region_page._region_add_region(ctx, page)
+        finally:
+            _region_page._region_channel_names_in_use = original
+        harness.eq(calls, [], "adding a Region does not scan the project")
+        harness.eq(len(page._region_store["regions"]), 1)
+        top = page._region_tree.topLevelItem(0)
+        harness.eq(top.text(0), "Region 1")
+        harness.check(
+            page._region_tree.itemWidget(top, 2) is not None,
+            "the new row has its Convert controls",
+        )
+        harness.eq(
+            page._region_selected_region_id,
+            page._region_store["regions"][0]["id"],
+        )
+        # The overlay rebuild is deferred to the next event-loop turn.
+        harness.pump(150)
+
+        _region_page._region_add_region(ctx, page)
+        harness.eq(page._region_tree.topLevelItemCount(), 2)
+        harness.eq(page._region_store["regions"][1]["name"], "Region 2")
+    finally:
+        e2e.close_window(window)
+
+
 @harness.case("mod.region.draw", "L4", "region", tags=("fast",))
 def draw_shapes() -> None:
     project, parquet, _task, _figure = _region_project("region_draw")

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import tifffile
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtTest import QTest
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QToolTip,
@@ -27,6 +29,8 @@ import _e2e_helpers as e2e  # noqa: E402
 
 from smage.modules.figure.page import _FigurePermuteDialog  # noqa: E402
 from smage.modules.figure import page as _figure_page
+from smage.data.image_index import _build_image_index_files  # noqa: E402
+from smage.widgets.controls import _SizeField  # noqa: E402
 from smage.widgets import picker as _widgets_picker  # noqa: E402
 from smage.widgets.plot import export as _widgets_plot_export  # noqa: E402
 from smage.widgets.plot import renderer as _widgets_plot_renderer  # noqa: E402
@@ -654,6 +658,309 @@ def image_layer_histogram() -> None:
             source[0] == parquet,
             "a base channel is sampled from its own parquet",
         )
+    finally:
+        _close(window)
+
+
+@harness.case("mod.figure.origin_aspect", "L4", "figure", tags=("fast",))
+def origin_matches_image_aspect() -> None:
+    """Origin keeps H and gives W the image's width/height ratio."""
+    figure = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, _parquet = e2e.image_project(
+        "figure_origin_aspect", tasks=[figure], size=24, height=12
+    )
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fig-1", "figure", "Figure")
+    harness.pump(350)
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.pump(300)
+        plot = page._fig_plots[0]
+        # Hide the legend so the card width is exactly H × image ratio
+        # (a visible legend adds its own width to the card).
+        plot["show_legend"] = False
+        _figure_page._figure_apply_change(ctx, page, 0, plot)
+        harness.pump(120)
+
+        host = page._fig_settings_layout.parentWidget()
+        fields = host.findChildren(_SizeField)
+        harness.check(len(fields) >= 3, f"size fields: {len(fields)}")
+        width_field, height_field, resolution_field = fields[0], fields[1], fields[2]
+        height_field.edit.setText("300")
+        height_field._commit()
+        harness.pump(120)
+        harness.eq(plot["size"][1], 300, "H is committed")
+
+        buttons = [
+            button for button in host.findChildren(QPushButton)
+            if button.text() == "Origin"
+        ]
+        harness.eq(len(buttons), 1, "one Origin button")
+        buttons[0].click()
+        harness.pump(120)
+        # 24 wide / 12 high at H = 300 -> W = 600 (no legend).
+        harness.eq(plot["size"], [600, 300])
+        harness.eq(width_field.value(), 600)
+        harness.eq(width_field.edit.text(), "600")
+        harness.eq(resolution_field.value(), 60, "resolution follows W")
+
+        # The multi-selection panel follows the same rule per image.
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.pump(300)
+        for index, image_plot in enumerate(page._fig_plots):
+            image_plot["show_legend"] = False
+            _figure_page._figure_resize_card(ctx, page, index, 440, 300)
+            _figure_page._figure_apply_change(ctx, page, index, image_plot)
+        harness.pump(150)
+        _figure_page._figure_set_selection(ctx, page, [0, 1])
+        harness.pump(200)
+        host = page._fig_settings_layout.parentWidget()
+        buttons = [
+            button for button in host.findChildren(QPushButton)
+            if button.text() == "Origin"
+        ]
+        harness.eq(len(buttons), 1, "one multi Origin button")
+        buttons[0].click()
+        harness.pump(150)
+        for image_plot in page._fig_plots:
+            harness.eq(image_plot["size"], [600, 300])
+    finally:
+        _close(window)
+
+
+@harness.case("mod.figure.batch_save", "L4", "figure", tags=("fast",))
+def batch_save_image() -> None:
+    """Save batch writes one full-image PDF per file and keeps its log."""
+    figure = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, _parquet = e2e.image_project(
+        "figure_batch", tasks=[figure], size=24, height=12
+    )
+    second_tif = project.path.parent / "second.tif"
+    tifffile.imwrite(
+        second_tif,
+        np.full((1, 12, 24), 120, dtype=np.uint8),
+        metadata={"axes": "CYX"},
+    )
+    # The second file names its channel differently, so the plot's layer is
+    # missing there (saved without it and logged).
+    second_parquet, _ = e2e.import_into_project(
+        project, "second", second_tif,
+        params=[{"name": "Channel 1", "extract": True, "rename": "Other"}],
+    )
+    _build_image_index_files(second_parquet)
+
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fig-1", "figure", "Figure")
+    harness.pump(350)
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.pump(300)
+
+        out_dir = project.path.parent / "batch_out"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        _figure_page._figure_batch_open(ctx, page, 0)
+        dialog = ctx._figure_batch_windows["fig-1"]
+        harness.check(
+            300 <= dialog.height() <= 520,
+            f"the dialog is sized to its content ({dialog.height()} px)",
+        )
+        harness.check(page._fig_batch_active, "the page is locked")
+        harness.check(
+            not page._fig_settings_top.isEnabled(), "settings are locked"
+        )
+        harness.eq(len(dialog._selected), 2, "both files are selected")
+        harness.eq(dialog._sample_list.count(), 2)
+        # The picker can narrow the sample set.
+        original_pick = _widgets_picker._pick_items_dialog
+        _widgets_picker._pick_items_dialog = (
+            lambda *a, **k: ["second.tif"]
+        )
+        try:
+            dialog._choose_samples()
+        finally:
+            _widgets_picker._pick_items_dialog = original_pick
+        harness.eq(len(dialog._selected), 1)
+        harness.eq(dialog._sample_list.count(), 1)
+        dialog._selected = list(dialog._records)
+        dialog._refresh_samples()
+        dialog._folder_field.setText(str(out_dir))
+        dialog._resolution_field.setValue(0.5)
+        dialog._suffix_field.setText("_x")
+        dialog._on_start()
+        harness.wait_for(
+            lambda: not dialog._running and dialog._index >= len(dialog._queue),
+            timeout=90, message="batch save",
+        )
+        names = sorted(path.name for path in out_dir.glob("*.pdf"))
+        harness.eq(names, ["nuclei.tif_x.pdf", "second.tif_x.pdf"])
+        for path in out_dir.glob("*.pdf"):
+            harness.check(path.stat().st_size > 0, path.name)
+        text = page._fig_log_edit.toPlainText()
+        harness.check("Saved 1/2" in text, text)
+        harness.check("Saved 2/2" in text, text)
+        harness.check(
+            "channel 'Channel 1' not available" in text,
+            "a missing channel is logged: " + text,
+        )
+
+        with harness.patch_dialogs(
+            _figure_page, information=QMessageBox.StandardButton.Ok
+        ):
+            dialog.close()
+        harness.check(not page._fig_batch_active, "the page is unlocked")
+        harness.check(page._fig_settings_top.isEnabled())
+
+        # A filter whose module is gone is skipped and logged; the files are
+        # still saved.
+        out_dir_filter = project.path.parent / "batch_filter"
+        out_dir_filter.mkdir(parents=True, exist_ok=True)
+        page._fig_plots[0]["filter"] = {
+            "task_id": "missing-gating", "gate_id": "g1",
+        }
+        _figure_page._figure_batch_open(ctx, page, 0)
+        dialog = ctx._figure_batch_windows["fig-1"]
+        dialog._folder_field.setText(str(out_dir_filter))
+        dialog._on_start()
+        harness.wait_for(
+            lambda: not dialog._running and dialog._index >= len(dialog._queue),
+            timeout=90, message="batch save without a valid filter",
+        )
+        harness.eq(len(list(out_dir_filter.glob("*.pdf"))), 2)
+        harness.check(
+            "filter not applied" in page._fig_log_edit.toPlainText(),
+            "an unusable filter is logged",
+        )
+        with harness.patch_dialogs(
+            _figure_page, information=QMessageBox.StandardButton.Ok
+        ):
+            dialog.close()
+        page._fig_plots[0]["filter"] = None
+
+        # The log is part of the module: saving and reopening the page
+        # keeps it (the plot has to be saved for the page to reopen with it).
+        _figure_page._figure_save_now(ctx, page)
+        _figure_page._figure_close(ctx, page)
+        window._open_module("fig-1", "figure", "Figure")
+        harness.pump(300)
+        page = window.tabs.currentWidget()
+        harness.check(
+            "Saved 2/2" in page._fig_log_edit.toPlainText(),
+            "the log survives closing and reopening the module",
+        )
+
+        # Pause stops before any file; Continue saves them.
+        out_dir2 = project.path.parent / "batch_paused"
+        out_dir2.mkdir(parents=True, exist_ok=True)
+        _figure_page._figure_batch_open(ctx, page, 0)
+        dialog = ctx._figure_batch_windows["fig-1"]
+        dialog._folder_field.setText(str(out_dir2))
+        dialog._on_start()
+        dialog._on_pause()
+        harness.pump(300)
+        harness.eq(list(out_dir2.glob("*.pdf")), [], "paused saves nothing")
+        dialog._on_continue()
+        harness.wait_for(
+            lambda: not dialog._running and dialog._index >= len(dialog._queue),
+            timeout=90, message="batch save after pause",
+        )
+        harness.eq(
+            len(list(out_dir2.glob("*.pdf"))), 2,
+            "Continue saves every file",
+        )
+        with harness.patch_dialogs(
+            _figure_page, information=QMessageBox.StandardButton.Ok
+        ):
+            dialog.close()
+
+        # The window follows the module: it hides when the page closes
+        # (pausing a running batch) and comes back when the page reopens.
+        out_dir3 = project.path.parent / "batch_hidden"
+        out_dir3.mkdir(parents=True, exist_ok=True)
+        _figure_page._figure_batch_open(ctx, page, 0)
+        dialog = ctx._figure_batch_windows["fig-1"]
+        dialog._folder_field.setText(str(out_dir3))
+        dialog._on_start()
+        with harness.patch_dialogs(
+            _figure_page, question=QMessageBox.StandardButton.Yes
+        ):
+            _figure_page._figure_close(ctx, page)
+        harness.check(
+            not dialog.isVisible(), "the window hides with its module"
+        )
+        harness.check(dialog._paused, "a running batch pauses while hidden")
+        harness.eq(
+            list(out_dir3.glob("*.pdf")), [],
+            "nothing is saved while the module is closed",
+        )
+        window._open_module("fig-1", "figure", "Figure")
+        harness.pump(300)
+        page = window.tabs.currentWidget()
+        harness.check(
+            dialog.isVisible(), "the window returns with the module"
+        )
+        harness.check(dialog._paused, "it returns in the paused state")
+        harness.check(
+            not page._fig_settings_top.isEnabled(),
+            "the reopened page is locked while the batch window is open",
+        )
+        harness.check(
+            ctx._figure_batch_windows.get("fig-1") is dialog,
+            "the batch window keeps its state across the module close",
+        )
+        with harness.patch_dialogs(
+            _figure_page, warning=QMessageBox.StandardButton.Yes
+        ):
+            dialog.close()
+        harness.check(
+            page._fig_settings_top.isEnabled(),
+            "closing the window unlocks the reopened page",
+        )
+        harness.check(
+            "fig-1" not in ctx._figure_batch_windows,
+            "the closed window is forgotten",
+        )
+    finally:
+        _close(window)
+
+
+@harness.case("mod.figure.batch_low_resolution", "L4", "figure",
+              tags=("fast",))
+def batch_low_resolution_image() -> None:
+    """A small resolution composes the whole image, without gaps."""
+    figure = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, parquet = e2e.image_project(
+        "figure_batch_lowres", tasks=[figure], size=64, height=32,
+        squares=((0, 64),), value=200,
+    )
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fig-1", "figure", "Figure")
+    harness.pump(350)
+    try:
+        ctx = window._ctx
+        page = window.tabs.currentWidget()
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.pump(300)
+        _figure_page._figure_batch_open(ctx, page, 0)
+        dialog = ctx._figure_batch_windows["fig-1"]
+        dialog._resolution_field.setValue(0.1)
+        widget = dialog._build_full_widget(parquet, "nuclei.tif")
+        rgba = np.asarray(widget._img_data)
+        harness.eq(rgba.shape, (3, 6, 4), "target pixels for a 0.1 scale")
+        # A uniform image must stay uniform (its single value normalises to
+        # full intensity): the old band stitching copied rows at the wrong
+        # scale and left a tall transparent/black gap in the middle.
+        for channel in (0, 3):
+            harness.eq(int(rgba[..., channel].min()), 255)
+            harness.eq(int(rgba[..., channel].max()), 255)
+        _figure_page._figure_batch_widget_discard(widget)
+        dialog.force_close()
     finally:
         _close(window)
 

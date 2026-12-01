@@ -3,6 +3,23 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.9.0 — 2026-12-01
+
+- **Figure** image plots: right-click → **Save batch…** writes one
+  full-image PDF per data file, applying the plot's channels, Min/Max,
+  filter and display settings. Pick the samples, a resolution (0.01–1 of the
+  original pixels, aspect preserved), a filename suffix and an empty folder;
+  Start / Pause / Continue / Close, with per-file progress in the Figure log.
+- **Figure** has a module **Log** below the plot settings; it is saved with
+  the module and survives closing and reopening it.
+- **Origin** now follows the image's real width/height ratio.
+- **Region**: **Add New Region** is immediate in large projects (no
+  project-wide channel-name scan; incremental tree update).
+- Save batch at low resolutions no longer splits the image with a blank
+  middle, and no longer leaves the export legend in a stray window.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.8.5 — 2026-12-01
 
 - **Figure** image plots open the colour picker immediately: a channel's

@@ -2,12 +2,14 @@
 
 ## Highlights
 
-- **Figure** image plots open the colour picker immediately: a channel's
-  histogram is sampled in the background instead of reading the whole column
-  when a table cell is clicked. **Auto set** is enabled once it is ready.
-- Image plots no longer show a black grid when zoomed in past 1:1.
-- **Gating** Copy gate / Copy branch keep per-file gates, and Paste gate /
-  Paste branch restore the per-file switch and every file's own shape.
+- **Figure** image plots: right-click → **Save batch…** saves one full-image
+  PDF per data file with the plot's channels, Min/Max, filter and display
+  settings — sample picker, resolution, suffix, empty output folder, and
+  Start / Pause / Continue.
+- **Figure** has a module **Log** below the plot settings; batch progress is
+  written there file by file and kept with the module.
+- **Origin** now matches the image's real width/height ratio.
+- **Region**: **Add New Region** responds immediately in large projects.
 
 ## Downloads
 

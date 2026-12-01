@@ -4,6 +4,43 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.9.0] — 2026-12-01
+
+### Added
+
+- **Figure** has a module **Log** below the plot settings (right panel,
+  five to one). It records batch-save progress, is saved with the module and
+  survives closing and reopening it.
+- **Figure** image plots have a right-click **Save batch…** action, shown
+  when a single image plot is selected. It saves one full-image PDF per data
+  file, applying the plot's channels, Min/Max, filter and display settings
+  (axes, axis names, index ticks, title and font sizes). The window is
+  non-modal and offers a sample picker, a 0.01–1 resolution (output pixels =
+  image pixels × factor, aspect preserved), a filename suffix and an empty
+  output folder, with Start / Pause / Continue / Close. It writes per-file
+  progress to the Figure log and follows its module: it hides (and pauses)
+  when the module closes and returns when the module reopens.
+- Files that cannot use the plot's filter, or that lack one of its channels,
+  are still saved; the log says what was skipped.
+
+### Changed
+
+- **Figure** image plots: **Origin** now uses the image's real width/height
+  ratio (`W = H × width / height`, plus the side legend width) instead of
+  the inverted ratio.
+- **Region**: **Add New Region** no longer scans every module and file of
+  the project for a free channel name (that check stays on Convert and
+  Rename, and is cached). It inserts just the new row and defers the
+  overlay redraw, so large projects respond immediately.
+
+### Fixed
+
+- **Figure** Save batch at low resolutions no longer splits the image with a
+  blank middle: every band is area-resampled onto the exact output pixels.
+- Save batch no longer leaves the export legend in a stray small window.
+- Large batch saves stay responsive: the image is composed in horizontal
+  bands while the event loop keeps running.
+
 ## [0.8.5] — 2026-12-01
 
 ### Fixed

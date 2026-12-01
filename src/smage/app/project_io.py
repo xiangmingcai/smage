@@ -282,6 +282,14 @@ class ProjectIOMixin:
         self._size_labels.clear()
         self._size_pending.clear()
         self._storage_total = 0
+        # Figure batch windows belong to the old project's modules.
+        batch_windows = getattr(self, "_figure_batch_windows", None) or {}
+        for dialog in list(batch_windows.values()):
+            try:
+                dialog.force_close()
+            except Exception:  # noqa: BLE001 - teardown must not fail
+                pass
+        self._figure_batch_windows = {}
 
     def _reload_project_views(self) -> None:
         """Reload everything that reads from ``self.project``."""

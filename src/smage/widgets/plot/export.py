@@ -160,11 +160,14 @@ def _plot_export_data_bitmap(plot_widget, scale: float) -> QImage:
     return image
 
 
-def _plot_export_paint(plot_widget, painter, width: float, height: float) -> None:
+def _plot_export_paint(plot_widget, painter, width: float, height: float,
+                       raster_scale: float | None = None) -> None:
     """Paint the plot at `width` x `height` device pixels.
 
     The plot area is a bitmap; axes, titles, tick text and the legend are
-    painted by Qt's vector engines.
+    painted by Qt's vector engines.  ``raster_scale`` forces the bitmap
+    density (device pixels per widget pixel) instead of the screen default;
+    the batch saver uses it to write exactly the requested pixel size.
     """
     painter.save()
     try:
@@ -192,7 +195,10 @@ def _plot_export_paint(plot_widget, painter, width: float, height: float) -> Non
             )
 
             # 1. The plot area as one bitmap, at the highest useful density.
-            bitmap_scale = max(_PDF_RASTER_SCALE, min(factor, 4.0))
+            if raster_scale is None:
+                bitmap_scale = max(_PDF_RASTER_SCALE, min(factor, 4.0))
+            else:
+                bitmap_scale = max(0.1, float(raster_scale))
             bitmap = _plot_export_data_bitmap(plot_widget, bitmap_scale)
             vb_rect = viewbox.sceneBoundingRect()
             target = QRectF(
@@ -264,8 +270,13 @@ def _plot_export_image(plot_widget, path, fmt: str,
     return bool(image.save(str(path), "PNG"))
 
 
-def _plot_export_pdf(plot_widget, path) -> bool:
-    """Write a PDF whose axes, text and legend stay editable."""
+def _plot_export_pdf(plot_widget, path, raster_scale: float | None = None) -> bool:
+    """Write a PDF whose axes, text and legend stay editable.
+
+    ``raster_scale`` overrides the plot bitmap density (see
+    :func:`_plot_export_paint`); the batch saver passes it to make the image
+    match the requested pixel size.
+    """
     _scene, _legend, total_w, total_h, _gap = _plot_export_layout(plot_widget)
     writer = QPdfWriter(str(path))
     writer.setResolution(_PDF_DPI)
@@ -286,6 +297,7 @@ def _plot_export_pdf(plot_widget, path) -> bool:
         _plot_export_paint(
             plot_widget, painter,
             float(writer.width()), float(writer.height()),
+            raster_scale=raster_scale,
         )
     finally:
         painter.end()

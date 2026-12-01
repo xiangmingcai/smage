@@ -1808,6 +1808,80 @@ def _region_item_key(item):
     return item.data(0, Qt.ItemDataRole.UserRole) if item else None
 
 
+def _region_make_region_item(ctx, page, region) -> QTreeWidgetItem:
+    """One Region row (with its Samples and Sub-regions) for the tree."""
+    item = QTreeWidgetItem([
+        str(region.get("name") or "Region"), "", "", "", "",
+    ])
+    item.setData(
+        0, Qt.ItemDataRole.UserRole,
+        ("region", str(region.get("id")), None, None),
+    )
+    item.setFlags(
+        item.flags() | Qt.ItemFlag.ItemIsEditable
+        | Qt.ItemFlag.ItemIsUserCheckable
+    )
+    item.setCheckState(
+        1,
+        Qt.CheckState.Checked if region.get("visible", True)
+        else Qt.CheckState.Unchecked,
+    )
+    for sample_path, sample in (region.get("samples") or {}).items():
+        sample_item = QTreeWidgetItem([
+            _region_file_name(ctx, sample_path, page._region_task_id),
+            "", "", "", "",
+        ])
+        sample_item.setData(
+            0, Qt.ItemDataRole.UserRole,
+            ("sample", str(region.get("id")), str(sample_path), None),
+        )
+        sample_item.setFlags(
+            sample_item.flags() | Qt.ItemFlag.ItemIsUserCheckable
+        )
+        sample_item.setCheckState(
+            1,
+            Qt.CheckState.Checked
+            if sample.get("visible", True)
+            else Qt.CheckState.Unchecked,
+        )
+        item.addChild(sample_item)
+        for sub in sample.get("sub_regions") or []:
+            sub_item = QTreeWidgetItem([
+                str(sub.get("name") or "Sub-region"), "", "", "", "",
+            ])
+            sub_item.setData(
+                0, Qt.ItemDataRole.UserRole,
+                (
+                    "sub", str(region.get("id")), str(sample_path),
+                    str(sub.get("id")),
+                ),
+            )
+            sub_item.setFlags(
+                sub_item.flags() | Qt.ItemFlag.ItemIsEditable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            sub_item.setCheckState(
+                1,
+                Qt.CheckState.Checked
+                if sub.get("visible", True)
+                else Qt.CheckState.Unchecked,
+            )
+            sample_item.addChild(sub_item)
+    return item
+
+
+def _region_add_region_item(ctx, page, region) -> QTreeWidgetItem:
+    """Insert one Region row into the tree, with its Convert controls.
+
+    The item must be part of the tree before its cell widgets are attached,
+    so both the full rebuild and the incremental add use this helper.
+    """
+    item = _region_make_region_item(ctx, page, region)
+    page._region_tree.addTopLevelItem(item)
+    _region_build_channel_cells(ctx, page, item, region)
+    return item
+
+
 def _region_rebuild_region_tree(ctx, page) -> None:
     tree = page._region_tree
     tree.blockSignals(True)
@@ -1815,65 +1889,7 @@ def _region_rebuild_region_tree(ctx, page) -> None:
     page._region_channel_buttons = {}
     page._region_channel_checks = {}
     for region in page._region_store.get("regions") or []:
-        item = QTreeWidgetItem([
-            str(region.get("name") or "Region"), "", "", "", "",
-        ])
-        item.setData(
-            0, Qt.ItemDataRole.UserRole,
-            ("region", str(region.get("id")), None, None),
-        )
-        item.setFlags(
-            item.flags() | Qt.ItemFlag.ItemIsEditable
-            | Qt.ItemFlag.ItemIsUserCheckable
-        )
-        item.setCheckState(
-            1,
-            Qt.CheckState.Checked if region.get("visible", True)
-            else Qt.CheckState.Unchecked,
-        )
-        tree.addTopLevelItem(item)
-        _region_build_channel_cells(ctx, page, item, region)
-        for sample_path, sample in (region.get("samples") or {}).items():
-            sample_item = QTreeWidgetItem([
-                _region_file_name(ctx, sample_path, page._region_task_id),
-                "", "", "", "",
-            ])
-            sample_item.setData(
-                0, Qt.ItemDataRole.UserRole,
-                ("sample", str(region.get("id")), str(sample_path), None),
-            )
-            sample_item.setFlags(
-                sample_item.flags() | Qt.ItemFlag.ItemIsUserCheckable
-            )
-            sample_item.setCheckState(
-                1,
-                Qt.CheckState.Checked
-                if sample.get("visible", True)
-                else Qt.CheckState.Unchecked,
-            )
-            item.addChild(sample_item)
-            for sub in sample.get("sub_regions") or []:
-                sub_item = QTreeWidgetItem([
-                    str(sub.get("name") or "Sub-region"), "", "", "", "",
-                ])
-                sub_item.setData(
-                    0, Qt.ItemDataRole.UserRole,
-                    (
-                        "sub", str(region.get("id")), str(sample_path),
-                        str(sub.get("id")),
-                    ),
-                )
-                sub_item.setFlags(
-                    sub_item.flags() | Qt.ItemFlag.ItemIsEditable
-                    | Qt.ItemFlag.ItemIsUserCheckable
-                )
-                sub_item.setCheckState(
-                    1,
-                    Qt.CheckState.Checked
-                    if sub.get("visible", True)
-                    else Qt.CheckState.Unchecked,
-                )
-                sample_item.addChild(sub_item)
+        _region_add_region_item(ctx, page, region)
     tree.expandAll()
     tree.blockSignals(False)
     _region_select_tree_item(ctx, page)
@@ -2093,10 +2109,20 @@ def _region_channel_names_in_use(ctx) -> set:
 
     Also includes the names of converted Region channels, so two Regions in
     different modules cannot publish the same downstream channel name.
+
+    The scan covers every module and file in the project, so it is cached and
+    invalidated by the stage revision (any module save).
     """
     names = set()
     if ctx.project is None:
         return names
+    revision = (
+        str(ctx.project.path),
+        int(getattr(ctx, "_stages_revision", 0)),
+    )
+    cache = getattr(ctx, "_region_channel_names_cache", None)
+    if cache is not None and cache[0] == revision:
+        return set(cache[1])
     tasks = list(_region_walk_tasks(ctx.project.workflow.get("tasks") or []))
     for task in tasks:
         task_id = task.get("id")
@@ -2134,6 +2160,7 @@ def _region_channel_names_in_use(ctx) -> set:
             region = by_id.get(str(region_id))
             if region is not None:
                 names.add(str(region.get("name") or region_id))
+    ctx._region_channel_names_cache = (revision, set(names))
     return names
 
 
@@ -2629,25 +2656,34 @@ def _region_region_menu(ctx, page, pos) -> None:
 
 
 def _region_add_region(ctx, page) -> None:
+    store = page._region_store
+    # A new Region only needs a name that is free among this module's
+    # Regions. Checking every module and file for a channel-name clash made
+    # Add slow in large projects; the clash is checked where it matters, when
+    # the Region is converted (and again on rename).
     region = {
         "id": uuid4().hex,
-        "name": _region_free_region_name(
-            ctx, page, _region_next_name(page._region_store)
-        ),
+        "name": _region_unique_name(store, _region_next_name(store)),
         "visible": True,
-        "style": _region_default_style(
-            len(page._region_store.get("regions") or [])
-        ),
+        "style": _region_default_style(len(store.get("regions") or [])),
         "samples": {},
     }
-    page._region_store.setdefault("regions", []).append(region)
+    store.setdefault("regions", []).append(region)
     page._region_selected_region_id = region["id"]
     page._region_selected_sample = None
     page._region_selected_sub_id = None
-    _region_rebuild_region_tree(ctx, page)
-    _region_style_panel_from_selection(ctx, page)
+    # Insert just the new row instead of rebuilding the whole tree.
+    tree = page._region_tree
+    tree.blockSignals(True)
+    _region_add_region_item(ctx, page, region)
+    tree.blockSignals(False)
+    page._region_suspend_overlays = True
+    try:
+        _region_select_tree_item(ctx, page)
+    finally:
+        page._region_suspend_overlays = False
     _region_mark_dirty(ctx, page)
-    _region_render_overlays(ctx, page)
+    _region_schedule_overlays(ctx, page)
 
 
 def _region_add_sample(ctx, page, region_id) -> None:
@@ -2987,7 +3023,19 @@ def _region_on_image_click(ctx, page, event) -> None:
             return
 
 
+def _region_schedule_overlays(ctx, page) -> None:
+    """Rebuild the overlays on the next event-loop turn.
+
+    Adding a Region only needs its new (empty) row; redrawing every existing
+    boundary can be slow on complex images, so it is deferred to keep the
+    click responsive.
+    """
+    QTimer.singleShot(0, page, lambda: _region_render_overlays(ctx, page))
+
+
 def _region_render_overlays(ctx, page) -> None:
+    if getattr(page, "_region_suspend_overlays", False):
+        return
     if not hasattr(page, "_region_viewbox"):
         return
     _region_clear_overlays(page)
