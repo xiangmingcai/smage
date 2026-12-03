@@ -6,18 +6,23 @@ import queue
 import threading
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 from PySide6.QtCore import QMimeData, Qt, QTimer, Signal
-from PySide6.QtGui import QDrag
+from PySide6.QtGui import QColor, QDrag
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QButtonGroup,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QProgressBar,
     QPushButton,
@@ -48,6 +53,9 @@ _AREA_EVENTS = "events"
 _AREA_COORDINATE = "coordinate_area"
 _TABLE_AREA_DEFAULT = _AREA_COORDINATE
 _TABLE_AREA_MODES = (_AREA_EVENTS, _AREA_COORDINATE)
+
+# A cell of a file the running calculation has not reached yet.
+_PENDING_VALUE = object()
 
 
 def _rs_file_records(ctx, task_id):
@@ -113,6 +121,67 @@ def _rs_region_options(ctx, task_id) -> list:
     return out
 
 
+_BOOLEAN_OPS = ("and", "or", "not")
+
+
+def _rs_boolean_regions(params) -> list:
+    """Normalised Boolean Region definitions stored with the module."""
+    out = []
+    for item in (params or {}).get("boolean_regions") or []:
+        if not isinstance(item, dict):
+            continue
+        first = str(item.get("first") or "")
+        others = [str(key) for key in (item.get("others") or []) if key]
+        op = str(item.get("op") or "and").lower()
+        if op not in _BOOLEAN_OPS or not first or not others:
+            continue
+        out.append({
+            "id": str(item.get("id") or uuid4().hex),
+            "name": str(item.get("name") or "Boolean"),
+            "first": first,
+            "op": op,
+            "others": others,
+        })
+    return out
+
+
+def _rs_boolean_labels(page, definition) -> list:
+    by_key = {item["key"]: item for item in page._rs_options}
+    labels = []
+    for key in [definition.get("first")] + list(definition.get("others") or []):
+        item = by_key.get(key)
+        labels.append(item["label"] if item else "(missing)")
+    return labels
+
+
+def _rs_boolean_expression(page, definition) -> str:
+    """Readable form of a definition, e.g. ``A OR (B, C)``."""
+    labels = _rs_boolean_labels(page, definition)
+    if not labels:
+        return ""
+    first = labels[0]
+    others = ", ".join(labels[1:])
+    op = str(definition.get("op") or "and").upper()
+    return f"{first} {op} ({others})" if others else first
+
+
+def _rs_boolean_invalid(page, definition, by_key) -> str:
+    """Why a Boolean Region cannot be evaluated, or '' when it is valid."""
+    keys = [definition.get("first")] + list(definition.get("others") or [])
+    for key in keys:
+        if key not in page._rs_selected or key not in by_key:
+            return "missing region"
+    first = by_key.get(definition.get("first")) or {}
+    for key in definition.get("others") or []:
+        item = by_key.get(key) or {}
+        if (
+            item.get("kind") != first.get("kind")
+            or (item.get("axes") or {}) != (first.get("axes") or {})
+        ):
+            return "incompatible region"
+    return ""
+
+
 def _rs_mark_dirty(ctx, page) -> None:
     page._rs_dirty = True
     ctx._module_set_state(page, MODULE_STATE_MODIFIED)
@@ -125,7 +194,9 @@ def _rs_update_save_btn(ctx, page) -> None:
     if button is None:
         return
     button.setEnabled(
-        not page._rs_locked and getattr(page, "_rs_pending", None) is not None
+        not page._rs_locked
+        and getattr(page, "_rs_state", None) is None
+        and getattr(page, "_rs_pending", None) is not None
     )
 
 
@@ -207,6 +278,8 @@ def _rs_region_area_kind(region, table_area) -> str:
 
 def _rs_format_value(value, kind) -> str:
     """One Area size cell; pixels/events are integers, areas may be fractional."""
+    if value is _PENDING_VALUE:
+        return "…"
     if value is None:
         return "NA"
     if str(kind) == _AREA_COORDINATE:
@@ -277,6 +350,8 @@ def _build_region_size_page(ctx, name: str, task_def: dict,
         stored_regions = []
         params["regions"] = stored_regions
     page._rs_selected = [str(key) for key in stored_regions or []]
+    page._rs_booleans = _rs_boolean_regions(params)
+    params["boolean_regions"] = page._rs_booleans
     page._rs_pending = None
     page._rs_log_lines = list(params.get("log") or [])
     page._rs_token = 0
@@ -340,54 +415,193 @@ def _rs_files_panel(ctx, page) -> QWidget:
     lay.addWidget(count)
     page._rs_files_list = box
     page._rs_files_count = count
+    page._rs_select_files_btn = select
     return panel
 
 
 def _rs_regions_panel(ctx, page) -> QWidget:
+    """Regions (top) | Boolean regions (middle) | Area setting (bottom)."""
     panel = _widgets_panels._build_panel_frame(ctx)
     lay = QVBoxLayout(panel)
     lay.setContentsMargins(10, 10, 10, 10)
     lay.setSpacing(6)
-    lay.addWidget(QLabel("<b>Regions</b>"))
+
+    # Top: the Regions that feed the area table.
+    top = QWidget()
+    top_lay = QVBoxLayout(top)
+    top_lay.setContentsMargins(0, 0, 0, 0)
+    top_lay.setSpacing(6)
+    top_lay.addWidget(QLabel("<b>Regions</b>"))
     hint = QLabel("Regions from every upstream Region and Region (table) module.")
+    hint.setWordWrap(True)
     hint.setStyleSheet("color: #6b7785; font-size: 8pt;")
-    lay.addWidget(hint)
+    top_lay.addWidget(hint)
     select = QPushButton("Select regions…")
     select.setCursor(Qt.CursorShape.PointingHandCursor)
     select.setEnabled(not page._rs_locked)
     select.clicked.connect(lambda _=False: _rs_select_regions(ctx, page))
-    lay.addWidget(select)
+    top_lay.addWidget(select)
     box = QListWidget()
     box.setStyleSheet(
         "QListWidget { background: #ffffff; border: 1px solid #d0d7e2; }"
     )
     box.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-    lay.addWidget(box, 1)
+    top_lay.addWidget(box, 1)
     count = QLabel("")
     count.setStyleSheet("color: #6b7785;")
-    lay.addWidget(count)
-    lay.addStretch()
-    lay.addWidget(_rs_area_panel(ctx, page))
+    top_lay.addWidget(count)
+
+    # Middle: Boolean Regions built from the selected Regions.
+    middle = _rs_boolean_panel(ctx, page)
+
+    # Bottom: Area setting and Calculate.
+    bottom = QWidget()
+    bottom_lay = QVBoxLayout(bottom)
+    bottom_lay.setContentsMargins(0, 0, 0, 0)
+    bottom_lay.setSpacing(6)
+    bottom_lay.addWidget(_rs_area_panel(ctx, page))
     calculate = QPushButton("Calculate")
     calculate.setCursor(Qt.CursorShape.PointingHandCursor)
     calculate.setEnabled(not page._rs_locked)
     calculate.clicked.connect(lambda _=False: _rs_start_calculate(ctx, page))
-    lay.addWidget(calculate)
+    bottom_lay.addWidget(calculate)
+    cancel = QPushButton("Cancel")
+    cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+    cancel.setEnabled(False)
+    cancel.setToolTip("Stop the running calculation")
+    cancel.clicked.connect(lambda _=False: _rs_cancel_calculation(ctx, page))
+    bottom_lay.addWidget(cancel)
     status = QLabel("")
     status.setWordWrap(True)
     status.setStyleSheet("color: #6b7785;")
-    lay.addWidget(status)
+    bottom_lay.addWidget(status)
     progress = QProgressBar()
     progress.setRange(0, 100)
     progress.setValue(0)
     progress.hide()
-    lay.addWidget(progress)
+    bottom_lay.addWidget(progress)
+
+    split = QSplitter(Qt.Orientation.Vertical)
+    split.setChildrenCollapsible(False)
+    split.addWidget(top)
+    split.addWidget(middle)
+    split.addWidget(bottom)
+    split.setStretchFactor(0, 3)
+    split.setStretchFactor(1, 3)
+    split.setStretchFactor(2, 2)
+    split.setSizes([300, 300, 200])
+    lay.addWidget(split, 1)
+
     page._rs_regions_list = box
     page._rs_regions_count = count
+    page._rs_select_regions_btn = select
+    page._rs_regions_split = split
     page._rs_calculate_btn = calculate
+    page._rs_cancel_btn = cancel
     page._rs_status = status
     page._rs_progress = progress
     return panel
+
+
+def _rs_boolean_panel(ctx, page) -> QWidget:
+    """Add / delete Boolean Regions and show the ones defined so far."""
+    host = QWidget()
+    lay = QVBoxLayout(host)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(6)
+    lay.addWidget(QLabel("<b>Boolean regions</b>"))
+    hint = QLabel(
+        "Combine the selected Regions with AND, OR or NOT; each result is "
+        "measured as another Region."
+    )
+    hint.setWordWrap(True)
+    hint.setStyleSheet("color: #6b7785; font-size: 8pt;")
+    lay.addWidget(hint)
+    buttons = QHBoxLayout()
+    buttons.setSpacing(6)
+    add = QPushButton("Add boolean region…")
+    add.setCursor(Qt.CursorShape.PointingHandCursor)
+    add.setEnabled(not page._rs_locked)
+    add.clicked.connect(lambda _=False: _rs_add_boolean(ctx, page))
+    delete = QPushButton("Delete")
+    delete.setCursor(Qt.CursorShape.PointingHandCursor)
+    delete.setEnabled(False)
+    delete.clicked.connect(lambda _=False: _rs_delete_boolean(ctx, page))
+    buttons.addWidget(add)
+    buttons.addWidget(delete)
+    buttons.addStretch()
+    lay.addLayout(buttons)
+    box = QListWidget()
+    box.setStyleSheet(
+        "QListWidget { background: #ffffff; border: 1px solid #d0d7e2; }"
+    )
+    box.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    box.itemSelectionChanged.connect(
+        lambda: _rs_update_boolean_buttons(page)
+    )
+    lay.addWidget(box, 1)
+    page._rs_boolean_add_btn = add
+    page._rs_boolean_del_btn = delete
+    page._rs_boolean_list = box
+    return host
+
+
+def _rs_set_running(page, running: bool) -> None:
+    """Freeze the inputs that would change a running calculation."""
+    for name in ("_rs_select_files_btn", "_rs_select_regions_btn"):
+        button = getattr(page, name, None)
+        if button is not None:
+            button.setEnabled(not page._rs_locked and not running)
+    _rs_update_area_panel(page)
+    _rs_update_boolean_buttons(page)
+
+
+def _rs_update_boolean_buttons(page) -> None:
+    running = getattr(page, "_rs_state", None) is not None
+    add = getattr(page, "_rs_boolean_add_btn", None)
+    if add is not None:
+        add.setEnabled(
+            not page._rs_locked and not running
+            and len(page._rs_selected) >= 2
+        )
+    delete = getattr(page, "_rs_boolean_del_btn", None)
+    box = getattr(page, "_rs_boolean_list", None)
+    if delete is not None:
+        delete.setEnabled(
+            not page._rs_locked and not running
+            and box is not None
+            and box.currentItem() is not None
+        )
+
+
+def _rs_rebuild_boolean_list(ctx, page) -> None:
+    box = getattr(page, "_rs_boolean_list", None)
+    if box is None:
+        return
+    current_id = None
+    item = box.currentItem()
+    if item is not None:
+        current_id = item.data(Qt.ItemDataRole.UserRole)
+    by_key = {item["key"]: item for item in page._rs_options}
+    box.blockSignals(True)
+    try:
+        box.clear()
+        for definition in page._rs_booleans:
+            invalid = _rs_boolean_invalid(page, definition, by_key)
+            label = definition["name"]
+            if invalid:
+                label = f"{label} ({invalid})"
+            entry = QListWidgetItem(label)
+            entry.setData(Qt.ItemDataRole.UserRole, definition["id"])
+            entry.setToolTip(_rs_boolean_expression(page, definition))
+            if invalid:
+                entry.setForeground(QColor("#c0392b"))
+            box.addItem(entry)
+            if definition["id"] == current_id:
+                box.setCurrentItem(entry)
+    finally:
+        box.blockSignals(False)
+    _rs_update_boolean_buttons(page)
 
 
 def _rs_area_panel(ctx, page) -> QWidget:
@@ -456,7 +670,10 @@ def _rs_update_area_panel(page) -> None:
         (by_key.get(key) or {}).get("kind") == "region_table"
         for key in page._rs_selected
     )
-    enabled = bool(has_table) and not page._rs_locked
+    enabled = (
+        bool(has_table) and not page._rs_locked
+        and getattr(page, "_rs_state", None) is None
+    )
     for button in (
         getattr(page, "_rs_area_events", None),
         getattr(page, "_rs_area_coordinate", None),
@@ -579,10 +796,14 @@ def _rs_rebuild_panels(ctx, page) -> None:
         not page._rs_locked and bool(page._rs_files)
         and bool(page._rs_selected)
     )
+    _rs_rebuild_boolean_list(ctx, page)
+    _rs_update_boolean_buttons(page)
     _rs_update_area_panel(page)
 
 
 def _rs_select_files(ctx, page) -> None:
+    if page._rs_locked or getattr(page, "_rs_state", None) is not None:
+        return
     records = _rs_file_records(ctx, page._rs_task_id)
     names = [rec.get("name", "") for rec in records]
     by_name = {rec.get("name", ""): rec.get("parquet") for rec in records}
@@ -603,6 +824,8 @@ def _rs_select_files(ctx, page) -> None:
 
 
 def _rs_select_regions(ctx, page) -> None:
+    if page._rs_locked or getattr(page, "_rs_state", None) is not None:
+        return
     page._rs_options = _rs_region_options(ctx, page._rs_task_id)
     labels = [item["label"] for item in page._rs_options]
     by_label = {item["label"]: item["key"] for item in page._rs_options}
@@ -629,9 +852,378 @@ def _rs_stale_hint(page) -> None:
     )
 
 
+class _RSBooleanDialog(QDialog):
+    """First Region [AND|OR|NOT] (other Regions) for one Boolean Region."""
+
+    def __init__(self, ctx, page) -> None:
+        super().__init__(ctx.host)
+        self._ctx = ctx
+        self._page = page
+        self._keys = []
+        self.setWindowTitle("Add Boolean Region")
+        self.setMinimumWidth(480)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(8)
+
+        layout.addWidget(QLabel("First Region"))
+        self._first = QComboBox()
+        by_key = {item["key"]: item for item in page._rs_options}
+        for key in page._rs_selected:
+            item = by_key.get(key)
+            if item is not None:
+                self._first.addItem(item["label"], key)
+        layout.addWidget(self._first)
+
+        layout.addWidget(QLabel("Operation"))
+        self._op = QComboBox()
+        self._op.addItem("AND", "and")
+        self._op.addItem("OR", "or")
+        self._op.addItem("NOT", "not")
+        layout.addWidget(self._op)
+        note = QLabel(
+            "AND — inside the first Region and inside every other Region.\n"
+            "OR — inside the first Region or inside any other Region.\n"
+            "NOT — inside the first Region but outside every other Region."
+        )
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #6b7785; font-size: 8pt;")
+        layout.addWidget(note)
+
+        layout.addWidget(QLabel("Other Regions"))
+        self._pick = QPushButton("Select regions…")
+        self._pick.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._pick.clicked.connect(self._choose_others)
+        layout.addWidget(self._pick)
+        self._others = QListWidget()
+        self._others.setFixedHeight(96)
+        self._others.setSelectionMode(
+            QAbstractItemView.SelectionMode.NoSelection
+        )
+        self._others.setStyleSheet(
+            "QListWidget { background: #ffffff; border: 1px solid #d0d7e2; }"
+        )
+        layout.addWidget(self._others)
+        self._count = QLabel("")
+        self._count.setStyleSheet("color: #6b7785; font-size: 8pt;")
+        layout.addWidget(self._count)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self._ok = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self._first.currentIndexChanged.connect(self._first_changed)
+        self._first_changed()
+
+    def _by_key(self) -> dict:
+        return {item["key"]: item for item in self._page._rs_options}
+
+    def _first_item(self):
+        return self._by_key().get(self._first.currentData())
+
+    def _compatible(self) -> list:
+        """Selected Regions that can be combined with the first one."""
+        first = self._first_item()
+        if first is None:
+            return []
+        first_key = first["key"]
+        out = []
+        for key in self._page._rs_selected:
+            if key == first_key:
+                continue
+            item = self._by_key().get(key)
+            if item is None:
+                continue
+            if (
+                item.get("kind") != first.get("kind")
+                or (item.get("axes") or {}) != (first.get("axes") or {})
+            ):
+                continue
+            out.append(item)
+        return out
+
+    def _first_changed(self, _index=0) -> None:
+        allowed = {item["key"] for item in self._compatible()}
+        self._keys = [key for key in self._keys if key in allowed]
+        self._refresh_others()
+
+    def _choose_others(self) -> None:
+        candidates = self._compatible()
+        if not candidates:
+            QMessageBox.information(
+                self._ctx.host, "Boolean Region",
+                "Select at least one more Region of the same type and axes.",
+            )
+            return
+        by_label = {item["label"]: item["key"] for item in candidates}
+        current = [
+            self._by_key()[key]["label"] for key in self._keys
+            if key in by_label
+        ]
+        chosen = _widgets_picker._pick_items_dialog(
+            self._ctx, "Other Regions",
+            [item["label"] for item in candidates], current,
+            "Filter Regions…",
+        )
+        if chosen is None:
+            return
+        self._keys = [by_label[name] for name in chosen if by_label.get(name)]
+        self._refresh_others()
+
+    def _refresh_others(self) -> None:
+        by_key = self._by_key()
+        self._others.clear()
+        for key in self._keys:
+            item = by_key.get(key)
+            if item is not None:
+                self._others.addItem(QListWidgetItem(item["label"]))
+        if self._keys:
+            self._count.setText(f"{len(self._keys)} other Region(s)")
+        else:
+            self._count.setText("Choose at least one other Region.")
+        self._ok.setEnabled(bool(self._keys) and self._first_item() is not None)
+
+    def _accept(self) -> None:
+        if self._first_item() is None or not self._keys:
+            return
+        super().accept()
+
+    def definition(self):
+        first = self._first_item()
+        if first is None or not self._keys:
+            return None
+        return {
+            "first": first["key"],
+            "op": str(self._op.currentData() or "and"),
+            "others": list(self._keys),
+        }
+
+
+def _rs_add_boolean(ctx, page) -> None:
+    if page._rs_locked or getattr(page, "_rs_state", None) is not None:
+        return
+    page._rs_options = _rs_region_options(ctx, page._rs_task_id)
+    if len(page._rs_selected) < 2:
+        QMessageBox.information(
+            ctx.host, "Region Size",
+            "Select at least two Regions before adding a Boolean Region.",
+        )
+        return
+    dialog = _RSBooleanDialog(ctx, page)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return
+    definition = dialog.definition()
+    if definition is None:
+        return
+    expression = _rs_boolean_expression(page, definition)
+    if not expression:
+        return
+    for existing in page._rs_booleans:
+        if (
+            existing.get("first") == definition["first"]
+            and existing.get("op") == definition["op"]
+            and sorted(existing.get("others") or [])
+            == sorted(definition["others"])
+        ):
+            QMessageBox.information(
+                ctx.host, "Region Size",
+                "This Boolean Region already exists.",
+            )
+            return
+    # The expression is the name; only an exact label clash gets a suffix.
+    name = expression
+    used = {item["name"] for item in page._rs_booleans}
+    number = 2
+    while name in used:
+        name = f"{expression} ({number})"
+        number += 1
+    definition["id"] = uuid4().hex
+    definition["name"] = name
+    page._rs_booleans.append(definition)
+    page._rs_params["boolean_regions"] = [
+        dict(item) for item in page._rs_booleans
+    ]
+    page._rs_pending = None
+    _rs_mark_dirty(ctx, page)
+    _rs_rebuild_panels(ctx, page)
+    box = getattr(page, "_rs_boolean_list", None)
+    if box is not None:
+        for row in range(box.count()):
+            if box.item(row).data(Qt.ItemDataRole.UserRole) == definition["id"]:
+                box.setCurrentRow(row)
+                break
+    _rs_stale_hint(page)
+    _rs_log(
+        ctx, page,
+        f"Added {definition['name']}: "
+        f"{_rs_boolean_expression(page, definition)}",
+    )
+
+
+def _rs_delete_boolean(ctx, page) -> None:
+    if page._rs_locked or getattr(page, "_rs_state", None) is not None:
+        return
+    box = getattr(page, "_rs_boolean_list", None)
+    item = box.currentItem() if box is not None else None
+    if item is None:
+        return
+    boolean_id = item.data(Qt.ItemDataRole.UserRole)
+    definition = next(
+        (entry for entry in page._rs_booleans
+         if entry.get("id") == boolean_id),
+        None,
+    )
+    if definition is None:
+        return
+    page._rs_booleans.remove(definition)
+    page._rs_params["boolean_regions"] = [
+        dict(item) for item in page._rs_booleans
+    ]
+    page._rs_pending = None
+    _rs_mark_dirty(ctx, page)
+    _rs_rebuild_panels(ctx, page)
+    _rs_stale_hint(page)
+    _rs_log(ctx, page, f"Deleted {definition['name']}")
+
+
 # ---------------------------------------------------------------------------
 # Calculation
 # ---------------------------------------------------------------------------
+
+def _rs_sorted_files(ctx, page, state):
+    """(paths, labels) in the table's Sample order."""
+    files = [str(path) for path in state.get("files") or []]
+    files.sort(key=lambda path: _rs_file_name(
+        ctx, path, page._rs_task_id
+    ).lower())
+    labels = [_rs_file_name(ctx, path, page._rs_task_id) for path in files]
+    seen = {}
+    for index, label in enumerate(labels):
+        count = seen.get(label, 0) + 1
+        seen[label] = count
+        if count > 1:
+            labels[index] = f"{label} ({count})"
+    return files, labels
+
+
+def _rs_outputs_for_state(ctx, page, state) -> dict:
+    """Rows for every Region × Sample; files not read yet stay pending."""
+    values = state.get("values") or {}
+    boolean_values = state.get("boolean_values") or {}
+    regions = list(state.get("regions") or [])
+    booleans = list(state.get("booleans") or [])
+    table_area = str(state.get("table_area") or page._rs_table_area)
+    files, labels = _rs_sorted_files(ctx, page, state)
+    rows = []
+    for region in regions:
+        kind = _rs_region_area_kind(region, table_area)
+        axes = dict(region.get("axes") or {})
+        for path, label in zip(files, labels):
+            value = (
+                _PENDING_VALUE if path not in values
+                else (values.get(path) or {}).get(region.get("key"))
+            )
+            rows.append({
+                "region_key": region.get("key"),
+                "region_label": str(region.get("label") or ""),
+                "kind": kind,
+                "sample": path,
+                "sample_label": label,
+                "x": str(axes.get("x") or ""),
+                "y": str(axes.get("y") or ""),
+                "value": value,
+            })
+    for boolean in booleans:
+        boolean_kind = (
+            _AREA_EVENTS
+            if str(boolean.get("kind")) == "region_table"
+            else _AREA_PIXELS
+        )
+        if (
+            boolean_kind == _AREA_EVENTS
+            and table_area == _AREA_COORDINATE
+        ):
+            boolean_kind = _AREA_COORDINATE
+        axes = dict(boolean.get("axes") or {})
+        for path, label in zip(files, labels):
+            value = (
+                _PENDING_VALUE if path not in boolean_values
+                else (boolean_values.get(path) or {}).get(boolean["id"])
+            )
+            rows.append({
+                "region_key": f"boolean:{boolean['id']}",
+                "region_label": str(boolean.get("name") or "Boolean"),
+                "kind": boolean_kind,
+                "sample": path,
+                "sample_label": label,
+                "x": str(axes.get("x") or ""),
+                "y": str(axes.get("y") or ""),
+                "value": value,
+            })
+    return {"table_area": table_area, "rows": rows}
+
+
+def _rs_update_file_rows(ctx, page, state, path, error=None) -> None:
+    """Fill the Area table cells of one finished file (no full rebuild)."""
+    outputs = getattr(page, "_rs_pending", None)
+    if not isinstance(outputs, dict):
+        return
+    values = (state.get("values") or {}).get(str(path)) or {}
+    boolean_values = (state.get("boolean_values") or {}).get(str(path)) or {}
+    table = getattr(page, "_rs_table", None)
+    for index, row in enumerate(outputs.get("rows") or []):
+        if str(row.get("sample")) != str(path):
+            continue
+        key = row.get("region_key")
+        if isinstance(key, str) and key.startswith("boolean:"):
+            value = (
+                None if error
+                else boolean_values.get(key.split(":", 1)[1])
+            )
+        else:
+            value = None if error else values.get(key)
+        row["value"] = value
+        if table is not None:
+            item = table.item(index, 5)
+            if item is not None:
+                item.setText(_rs_format_value(value, row.get("kind")))
+
+
+def _rs_cancel_calculation(ctx, page) -> None:
+    state = getattr(page, "_rs_state", None)
+    if state is None:
+        return
+    page._rs_worker.cancel(state.get("token"))
+    button = getattr(page, "_rs_cancel_btn", None)
+    if button is not None:
+        button.setEnabled(False)
+    page._rs_status.setText("Cancelling…")
+    _rs_log(ctx, page, "Cancel requested; finishing the current file.")
+
+
+def _rs_cancelled(ctx, page) -> None:
+    """Abort a running calculation and restore the last saved table."""
+    state = page._rs_state
+    page._rs_state = None
+    _rs_set_running(page, False)
+    page._rs_progress.hide()
+    button = getattr(page, "_rs_cancel_btn", None)
+    if button is not None:
+        button.setEnabled(False)
+    done = int((state or {}).get("done") or 0)
+    page._rs_pending = None
+    page._rs_status.setText("Calculation cancelled.")
+    _rs_log(
+        ctx, page,
+        f"Calculation cancelled after {done} file(s); no table was stored.",
+    )
+    _rs_rebuild_panels(ctx, page)
+    _rs_rebuild_table(ctx, page)
+    _rs_update_save_btn(ctx, page)
+
 
 def _rs_start_calculate(ctx, page) -> None:
     if page._rs_locked or page._rs_state is not None:
@@ -650,6 +1242,50 @@ def _rs_start_calculate(ctx, page) -> None:
             ctx.host, "Region Size", "Select at least one Region first."
         )
         return
+    # A Boolean Region whose components are no longer selected cannot be
+    # evaluated: warn, skip it, and keep going with the rest.
+    invalid = [
+        definition for definition in page._rs_booleans
+        if _rs_boolean_invalid(page, definition, by_key)
+    ]
+    if invalid:
+        lines = [
+            f"• {definition['name']} "
+            f"({_rs_boolean_invalid(page, definition, by_key)})"
+            for definition in invalid
+        ]
+        QMessageBox.warning(
+            ctx.host, "Region Size",
+            "These Boolean Regions reference Regions that are no longer "
+            "selected and will be skipped:\n" + "\n".join(lines),
+        )
+        for definition in invalid:
+            _rs_log(
+                ctx, page,
+                f"Skipped {definition['name']}: "
+                f"{_rs_boolean_invalid(page, definition, by_key)}",
+            )
+    invalid_ids = {definition["id"] for definition in invalid}
+    booleans = []
+    for definition in page._rs_booleans:
+        if definition["id"] in invalid_ids:
+            continue
+        first = by_key.get(definition["first"])
+        others = [
+            by_key[key] for key in definition.get("others") or []
+            if key in by_key
+        ]
+        if first is None or not others:
+            continue
+        booleans.append({
+            "id": definition["id"],
+            "name": definition["name"],
+            "op": definition["op"],
+            "kind": str(first.get("kind") or "region"),
+            "axes": dict(first.get("axes") or {}),
+            "first": copy.deepcopy(first),
+            "others": [copy.deepcopy(item) for item in others],
+        })
     page._rs_token += 1
     token = page._rs_token
     page._rs_state = {
@@ -661,11 +1297,28 @@ def _rs_start_calculate(ctx, page) -> None:
             "kind": item.get("kind") or "region",
             "axes": dict(item.get("axes") or {}),
         } for item in descriptors],
+        "booleans": [{
+            "id": item["id"],
+            "name": item["name"],
+            "kind": item["kind"],
+            "axes": dict(item["axes"]),
+            "op": item["op"],
+        } for item in booleans],
         "table_area": page._rs_table_area,
         "values": {},
+        "boolean_values": {},
         "done": 0,
         "total": len(page._rs_files),
     }
+    _rs_set_running(page, True)
+    # Show every row up front with a pending marker; each finished file
+    # fills its own cells, so a large batch never needs one huge rebuild.
+    page._rs_pending = _rs_outputs_for_state(ctx, page, page._rs_state)
+    _rs_rebuild_table(ctx, page)
+    _rs_update_save_btn(ctx, page)
+    cancel_btn = getattr(page, "_rs_cancel_btn", None)
+    if cancel_btn is not None:
+        cancel_btn.setEnabled(True)
     page._rs_progress.setRange(0, len(page._rs_files))
     page._rs_progress.setValue(0)
     page._rs_progress.show()
@@ -674,7 +1327,8 @@ def _rs_start_calculate(ctx, page) -> None:
     _rs_log(
         ctx, page,
         f"===== Calculate: {len(page._rs_files)} file(s) × "
-        f"{len(descriptors)} Region(s) =====",
+        f"{len(descriptors)} Region(s) + {len(booleans)} Boolean "
+        f"Region(s) =====",
     )
     page._rs_worker.request(
         token,
@@ -682,6 +1336,7 @@ def _rs_start_calculate(ctx, page) -> None:
         page._rs_task_id,
         list(page._rs_files),
         descriptors,
+        booleans,
         page._rs_table_area,
     )
     page._rs_timer.start()
@@ -711,16 +1366,28 @@ def _rs_poll(ctx, page) -> None:
             page._rs_status.setText(text)
             _rs_log(ctx, page, text)
         elif kind == "file":
-            _, _token, path, values, error = message
+            (
+                _, _token, path, values, boolean_values, notes, error,
+            ) = message
             state["values"][str(path)] = values
+            state["boolean_values"].setdefault(str(path), {}).update(
+                boolean_values or {}
+            )
+            for note in notes or []:
+                _rs_log(ctx, page, note)
             state["done"] += 1
             page._rs_progress.setValue(state["done"])
+            _rs_update_file_rows(ctx, page, state, path, error)
             if error:
                 page._rs_status.setText(error)
                 _rs_log(
                     ctx, page,
                     f"✗ {_rs_file_name(ctx, path, page._rs_task_id)}: {error}",
                 )
+        elif kind == "cancelled":
+            page._rs_timer.stop()
+            _rs_cancelled(ctx, page)
+            return
         elif kind == "done":
             finished = True
     if finished:
@@ -731,18 +1398,32 @@ def _rs_poll(ctx, page) -> None:
 def _rs_finish(ctx, page) -> None:
     state = page._rs_state
     page._rs_state = None
+    _rs_set_running(page, False)
     page._rs_progress.hide()
+    cancel_btn = getattr(page, "_rs_cancel_btn", None)
+    if cancel_btn is not None:
+        cancel_btn.setEnabled(False)
     if not state:
+        page._rs_pending = None
         _rs_rebuild_panels(ctx, page)
+        _rs_rebuild_table(ctx, page)
+        _rs_update_save_btn(ctx, page)
         return
     values = state.get("values") or {}
+    boolean_values = state.get("boolean_values") or {}
     regions = list(state.get("regions") or [])
+    booleans = list(state.get("booleans") or [])
     has_value = any(
         value is not None
         for per_file in values.values()
         for value in (per_file or {}).values()
+    ) or any(
+        value is not None
+        for per_file in boolean_values.values()
+        for value in (per_file or {}).values()
     )
     if not regions or not has_value:
+        page._rs_pending = None
         page._rs_status.setText(
             "No converted Region records for the selected files."
         )
@@ -752,58 +1433,45 @@ def _rs_finish(ctx, page) -> None:
             "selected files.",
         )
         _rs_rebuild_panels(ctx, page)
+        _rs_rebuild_table(ctx, page)
         _rs_update_save_btn(ctx, page)
         return
-    files = [str(path) for path in state.get("files") or []]
-    files.sort(key=lambda path: _rs_file_name(
-        ctx, path, page._rs_task_id
-    ).lower())
-    labels = [
-        _rs_file_name(ctx, path, page._rs_task_id) for path in files
-    ]
-    seen = {}
-    for index, label in enumerate(labels):
-        count = seen.get(label, 0) + 1
-        seen[label] = count
-        if count > 1:
-            labels[index] = f"{label} ({count})"
-    table_area = str(state.get("table_area") or page._rs_table_area)
-    rows = []
-    for region in regions:
-        kind = _rs_region_area_kind(region, table_area)
-        axes = dict(region.get("axes") or {})
-        for path, label in zip(files, labels):
-            rows.append({
-                "region_key": region.get("key"),
-                "region_label": str(region.get("label") or ""),
-                "kind": kind,
-                "sample": path,
-                "sample_label": label,
-                "x": str(axes.get("x") or ""),
-                "y": str(axes.get("y") or ""),
-                "value": (values.get(path) or {}).get(region.get("key")),
-            })
-    outputs = {"table_area": table_area, "rows": rows}
-    # Keep the result in memory until Save; Calculate no longer writes it.
+    # The rows (and their cells) were filled file by file while the worker
+    # ran; finalise the pending table without rebuilding it.
+    outputs = getattr(page, "_rs_pending", None)
+    rebuild = False
+    if not isinstance(outputs, dict) or not outputs.get("rows"):
+        outputs = _rs_outputs_for_state(ctx, page, state)
+        page._rs_pending = outputs
+        rebuild = True
+    for row in outputs.get("rows") or []:
+        if row.get("value") is _PENDING_VALUE:
+            row["value"] = None
+            rebuild = True
     page._rs_pending = outputs
+    if rebuild:
+        _rs_rebuild_table(ctx, page)
     _rs_mark_dirty(ctx, page)
+    files, labels = _rs_sorted_files(ctx, page, state)
+    total_regions = len(regions) + len(booleans)
     page._rs_status.setText(
-        f"Calculated {len(files)} file(s) × {len(regions)} region(s). "
+        f"Calculated {len(files)} file(s) × {total_regions} region(s). "
         "Press Save to store the table and lock upstream modules."
     )
     _rs_log(
         ctx, page,
-        f"Calculated {len(files)} file(s) × {len(regions)} Region(s) "
-        f"({len(rows)} row(s)). Press Save to store the table.",
+        f"Calculated {len(files)} file(s) × {len(regions)} Region(s) + "
+        f"{len(booleans)} Boolean Region(s) "
+        f"({len(outputs.get('rows') or [])} row(s)). "
+        "Press Save to store the table.",
     )
     _rs_rebuild_panels(ctx, page)
-    _rs_rebuild_table(ctx, page)
     _rs_update_save_btn(ctx, page)
 
 
 def _rs_save(ctx, page) -> None:
     """Store the calculated table and lock the upstream modules."""
-    if page._rs_locked:
+    if page._rs_locked or getattr(page, "_rs_state", None) is not None:
         return
     outputs = getattr(page, "_rs_pending", None)
     if not outputs:
@@ -811,6 +1479,9 @@ def _rs_save(ctx, page) -> None:
     page._rs_params["outputs"] = outputs
     page._rs_params["files"] = list(page._rs_files)
     page._rs_params["regions"] = list(page._rs_selected)
+    page._rs_params["boolean_regions"] = [
+        dict(item) for item in page._rs_booleans
+    ]
     page._rs_params["table_area"] = str(page._rs_table_area)
     page._rs_task_def["output"] = {"saved": True}
     page._rs_pending = None
@@ -1038,6 +1709,9 @@ def _rs_persist(ctx, page) -> None:
 
 
 def _rs_reorder_rows(ctx, page, source: int, target: int) -> None:
+    if getattr(page, "_rs_state", None) is not None:
+        # The running calculation fills cells by row index; keep them fixed.
+        return
     pending = getattr(page, "_rs_pending", None)
     outputs = (
         pending if pending is not None
@@ -1083,7 +1757,13 @@ def _rs_copy(ctx, page) -> None:
 
 
 def _rs_close(ctx, page) -> None:
-    if getattr(page, "_rs_pending", None) is not None:
+    state = getattr(page, "_rs_state", None)
+    if state is not None:
+        # Abort the running calculation; its partial table is not kept.
+        page._rs_worker.cancel(state.get("token"))
+        page._rs_state = None
+        page._rs_pending = None
+    elif getattr(page, "_rs_pending", None) is not None:
         reply = QMessageBox.question(
             ctx.host, "Close Region Size",
             "The calculated table has not been saved.\n"
@@ -1110,6 +1790,8 @@ def _rs_cleanup(ctx, page) -> None:
 
 
 def _rs_refresh(ctx, page) -> None:
+    if getattr(page, "_rs_state", None) is not None:
+        return   # never rebuild under a running calculation
     records = _rs_file_records(ctx, page._rs_task_id)
     available = {rec.get("parquet") for rec in records}
     page._rs_files = [
@@ -1130,13 +1812,22 @@ class _RegionSizeWorker:
         self._jobs = queue.Queue()
         self._results = queue.Queue()
         self._stop = threading.Event()
+        self._cancel = set()
+        self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def request(self, token, ctx, task_id, files, regions, table_area) -> None:
+    def request(self, token, ctx, task_id, files, regions, booleans,
+                table_area) -> None:
         self._jobs.put((
-            token, ctx, task_id, list(files), list(regions), str(table_area)
+            token, ctx, task_id, list(files), list(regions),
+            list(booleans), str(table_area),
         ))
+
+    def cancel(self, token) -> None:
+        """Stop the running job after the file being read."""
+        with self._lock:
+            self._cancel.add(token)
 
     def poll(self):
         out = []
@@ -1153,38 +1844,57 @@ class _RegionSizeWorker:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                (token, ctx, task_id, files, regions,
+                (token, ctx, task_id, files, regions, booleans,
                  table_area) = self._jobs.get(timeout=0.2)
             except queue.Empty:
                 continue
+            with self._lock:
+                self._cancel.discard(token)
             total = len(files)
+            cancelled = False
             for index, path in enumerate(files):
                 if self._stop.is_set():
                     return
+                with self._lock:
+                    if token in self._cancel:
+                        cancelled = True
+                        break
                 name = Path(str(path)).name
                 self._results.put((
                     "progress", token, index, total,
                     f"Reading {name} ({index + 1}/{total})…",
                 ))
                 try:
-                    values, error = self._file_values(
-                        ctx, task_id, path, regions, table_area
+                    (values, boolean_values, notes,
+                     error) = self._file_values(
+                        ctx, task_id, path, regions, booleans, table_area
                     )
                 except Exception as exc:  # noqa: BLE001
-                    values, error = {}, str(exc)
+                    values, boolean_values, notes, error = {}, {}, [], str(exc)
                 self._results.put((
-                    "file", token, str(path), values, error,
+                    "file", token, str(path), values, boolean_values,
+                    notes, error,
                 ))
-            self._results.put(("done", token))
+            if not cancelled:
+                # A cancel requested while the last file was being read
+                # still aborts the run.
+                with self._lock:
+                    cancelled = token in self._cancel
+            with self._lock:
+                self._cancel.discard(token)
+            self._results.put(
+                ("cancelled" if cancelled else "done", token)
+            )
 
     @staticmethod
-    def _file_values(ctx, task_id, path, regions, table_area):
-        """Area size of each selected Region on one file.
+    def _file_values(ctx, task_id, path, regions, booleans, table_area):
+        """Area size of each selected Region and Boolean Region on one file.
 
         Image Regions keep the old pixel count (the converted channel's
         stored count).  Table Regions count the events of the converted
         0/1 column, or measure the polygon area in the Region's X/Y plane.
-        A file without a conversion record is NA.
+        A file without a conversion record is NA for a plain Region; for a
+        Boolean Region it is treated as an empty set and logged.
         """
         import numpy as np
 
@@ -1215,7 +1925,20 @@ class _RegionSizeWorker:
             values[item["key"]] = (
                 None if pixels is None else int(pixels)
             )
-        return values, None
+        boolean_values = {}
+        notes = []
+        mask_cache = {}
+        column_cache = {}
+        geometry_cache = {}
+        file_name = Path(str(path)).name
+        for definition in booleans:
+            value, definition_notes = _rs_boolean_file_value(
+                ctx, path, file_name, definition, table_area,
+                mask_cache, column_cache, geometry_cache,
+            )
+            boolean_values[definition["id"]] = value
+            notes.extend(definition_notes)
+        return values, boolean_values, notes, None
 
 
 def _rs_table_events(ctx, rec):
@@ -1232,6 +1955,242 @@ def _rs_table_events(ctx, rec):
     if values is None:
         return None
     return int(np.count_nonzero(values))
+
+
+def _rs_component_mask(ctx, item, path, cache):
+    """Boolean mask of one converted Image Region on one file, or None."""
+    key = (str(item.get("key")), str(path))
+    if key in cache:
+        return cache[key]
+    rec = (item.get("channels") or {}).get(str(path))
+    mask = None
+    if isinstance(rec, dict):
+        import numpy as np
+
+        from smage.modules.segmentation.page import _seg_load_mask
+
+        loaded = _seg_load_mask(ctx, rec.get("abs_path") or rec.get("path"))
+        if loaded is not None:
+            mask = np.asarray(loaded) != 0
+    cache[key] = mask
+    return mask
+
+
+def _rs_component_column(ctx, item, path, cache):
+    """Boolean 0/1 column of one converted Table Region on one file."""
+    key = (str(item.get("key")), str(path))
+    if key in cache:
+        return cache[key]
+    rec = (item.get("channels") or {}).get(str(path))
+    array = None
+    if isinstance(rec, dict) and rec.get("column"):
+        import numpy as np
+
+        values = _data_outputs._region_table_column_values(
+            ctx, rec.get("abs_path"),
+            {"parquet": str(rec.get("abs_path"))}, str(rec.get("column")),
+        )
+        if values is not None:
+            array = np.asarray(values) != 0
+    cache[key] = array
+    return array
+
+
+def _rs_ring_polygon(ring):
+    """One ring as a valid shapely Polygon, or None when unusable."""
+    from shapely.geometry import Polygon
+
+    coords = []
+    for point in ring or []:
+        try:
+            coords.append((float(point[0]), float(point[1])))
+        except (TypeError, ValueError, IndexError):
+            continue
+    if len(coords) < 3:
+        return None
+    try:
+        polygon = Polygon(coords)
+        if not polygon.is_valid:
+            polygon = polygon.buffer(0)
+        if polygon.is_empty:
+            return None
+        return polygon
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _rs_component_geometry(item, path, cache):
+    """Union(in rings) - Union(out rings) of a Table Region on one file."""
+    key = (str(item.get("key")), str(path))
+    if key in cache:
+        return cache[key]
+    geometry = None
+    parts = _data_regions._region_parts(item.get("region"), path)
+    if parts:
+        from shapely.ops import unary_union
+
+        pieces = []
+        for part in parts:
+            inside = [
+                polygon for polygon in (
+                    _rs_ring_polygon(ring) for ring in part.get("in") or []
+                ) if polygon is not None
+            ]
+            if not inside:
+                continue
+            piece = unary_union(inside)
+            outside = [
+                polygon for polygon in (
+                    _rs_ring_polygon(ring) for ring in part.get("out") or []
+                ) if polygon is not None
+            ]
+            if outside:
+                piece = piece.difference(unary_union(outside))
+            if not piece.is_empty:
+                pieces.append(piece)
+        if pieces:
+            geometry = unary_union(pieces)
+            if geometry.is_empty:
+                geometry = None
+    cache[key] = geometry
+    return geometry
+
+
+def _rs_boolean_geometry(op, geometries):
+    """Combine shapely geometries; ``None`` stands for the empty set."""
+    present = [geometry for geometry in geometries if geometry is not None]
+    if not present:
+        return None
+    if op == "or":
+        from shapely.ops import unary_union
+
+        result = unary_union(present)
+        return None if result.is_empty else result
+    first = geometries[0]
+    if first is None:
+        return None
+    if op == "and":
+        # A missing component is the empty set: the intersection is empty.
+        if any(geometry is None for geometry in geometries):
+            return None
+        result = first
+        for geometry in geometries[1:]:
+            result = result.intersection(geometry)
+            if result.is_empty:
+                return None
+        return result
+    rest = [geometry for geometry in geometries[1:] if geometry is not None]
+    if rest:
+        from shapely.ops import unary_union
+
+        result = first.difference(unary_union(rest))
+    else:
+        result = first
+    return None if result.is_empty else result
+
+
+def _rs_combine_arrays(op, arrays):
+    """Element-wise AND / OR / NOT of boolean arrays."""
+    import numpy as np
+
+    first = arrays[0]
+    rest = arrays[1:]
+    if op == "or":
+        out = first.copy()
+        for array in rest:
+            out |= array
+        return out
+    if op == "and":
+        out = first.copy()
+        for array in rest:
+            out &= array
+        return out
+    out = first.copy()
+    if rest:
+        other = np.zeros_like(first)
+        for array in rest:
+            other |= array
+        out &= ~other
+    return out
+
+
+def _rs_boolean_file_value(ctx, path, file_name, definition, table_area,
+                           mask_cache, column_cache, geometry_cache):
+    """Value of one Boolean Region on one file, plus log notes.
+
+    A component without a conversion record on this file counts as the
+    empty set (not NA); every such component adds a note for the module log.
+    """
+    import numpy as np
+
+    op = str(definition.get("op") or "and")
+    components = [definition["first"]] + list(definition.get("others") or [])
+    kind = str(definition.get("kind") or "region")
+    name = str(definition.get("name") or "Boolean")
+    notes = []
+
+    def missing(item) -> None:
+        notes.append(
+            f"{name}: {file_name} is missing Region '{item['label']}' — "
+            "treated as empty"
+        )
+
+    if kind == "region_table" and str(table_area) == _AREA_COORDINATE:
+        geometries = []
+        for item in components:
+            geometry = _rs_component_geometry(item, path, geometry_cache)
+            if geometry is None:
+                missing(item)
+            geometries.append(geometry)
+        result = _rs_boolean_geometry(op, geometries)
+        return (0.0 if result is None else float(result.area)), notes
+
+    if kind == "region_table":
+        arrays = []
+        for item in components:
+            array = _rs_component_column(ctx, item, path, column_cache)
+            if array is None:
+                missing(item)
+            arrays.append(array)
+        present = [array for array in arrays if array is not None]
+        if not present:
+            return 0, notes
+        length = len(present[0])
+        if any(len(array) != length for array in present):
+            notes.append(
+                f"{name}: {file_name} Region columns have different lengths "
+                "— result is NA"
+            )
+            return None, notes
+        filled = [
+            array if array is not None else np.zeros(length, dtype=bool)
+            for array in arrays
+        ]
+        combined = _rs_combine_arrays(op, filled)
+        return int(np.count_nonzero(combined)), notes
+
+    masks = []
+    for item in components:
+        mask = _rs_component_mask(ctx, item, path, mask_cache)
+        if mask is None:
+            missing(item)
+        masks.append(mask)
+    present = [mask for mask in masks if mask is not None]
+    if not present:
+        return 0, notes
+    shape = present[0].shape
+    if any(mask.shape != shape for mask in present):
+        notes.append(
+            f"{name}: {file_name} Region masks have different shapes — "
+            "result is NA"
+        )
+        return None, notes
+    filled = [
+        mask if mask is not None else np.zeros(shape, dtype=bool)
+        for mask in masks
+    ]
+    combined = _rs_combine_arrays(op, filled)
+    return int(np.count_nonzero(combined)), notes
 
 
 def _rs_ring_area(ring) -> float:

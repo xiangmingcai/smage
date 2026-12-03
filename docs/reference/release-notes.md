@@ -3,6 +3,25 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.9.2 — 2026-12-03
+
+- **Region Size**: **Boolean regions** combine selected Regions with
+  **AND** / **OR** / **NOT**; each result is named by its expression and
+  added to the area table. A sample missing a component treats it as the
+  empty set and logs it.
+- **Region Size** measures table coordinate area exactly on the polygons,
+  Boolean results included (new dependency: shapely), and runs calculations
+  in the background: the table fills file by file, and **Cancel** stops it.
+- **Region (table)** preview has a **Plot type**: **Scatter** (channel
+  colouring with a **Palette**) or **Overlay** (the same gate layers,
+  colours and order as a Figure overlay plot). Both have a **Filter** and a
+  fixed **Point size**; the settings survive file changes and are saved.
+- The **Region (table)** Regions tree can be resized column by column; the
+  columns start at 4 : 1 : 2 : 1 : 1.
+- Point-size arrows in **Figure** and **Region (table)** step by one pixel.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.9.1 — 2026-12-02
 
 - **Figure** image plots load in the background: the module opens at once,

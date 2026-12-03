@@ -35,8 +35,29 @@ def _open(case_id: str, image_region: bool = False):
 @harness.case("mod.region_table.page", "L4", "region_table", tags=("fast",))
 def page_opens() -> None:
     """The module opens as its own type with the copied Region page."""
+    from PySide6.QtWidgets import QHeaderView
+
     window, project, page = _open("region_table_page")
     try:
+        # The Regions tree columns are draggable and start at 4:1:2:1:1.
+        header = page._region_tree.header()
+        harness.check(
+            all(
+                header.sectionResizeMode(column)
+                == QHeaderView.ResizeMode.Interactive
+                for column in range(5)
+            ),
+            "every Regions column can be dragged",
+        )
+        widths = [page._region_tree.columnWidth(c) for c in range(5)]
+        unit = sum(widths) / 9.0
+        harness.check(
+            all(
+                abs(width / unit - ratio) < 0.6
+                for width, ratio in zip(widths, (4, 1, 2, 1, 1))
+            ),
+            f"column widths follow 4:1:2:1:1: {widths}",
+        )
         harness.check(
             page.property("task_id") == "rt-1", "the tab shows the task"
         )
@@ -1120,6 +1141,254 @@ def convert_checks_name_in_background() -> None:
             page._region_params.get("outputs"), {},
             "no companion output was written",
         )
+    finally:
+        harness.close_window(window)
+
+
+def _plot_case(case_id: str):
+    """A 100x100 grid under a Gating module with two range gates."""
+    import json
+
+    import pandas as pd
+
+    n = 100
+    x = np.tile(np.arange(n), n)
+    y = np.repeat(np.arange(n), n)
+    frame = pd.DataFrame({
+        "x": x.astype("int32"),
+        "y": y.astype("int32"),
+        "FL1-A": np.full(n * n, 10.0).astype("float32"),
+    })
+    region_task = harness.task_def(
+        "region_table", task_id="rt-1", name="Region (table)"
+    )
+    gating = harness.task_def(
+        "gating", task_id="g-1", name="Gating", children=[region_task]
+    )
+    project = harness.new_project(case_id, rows=len(frame), tasks=[gating])
+    first = project.data_dir / "case.parquet"
+    second = project.data_dir / "second.parquet"
+    frame.to_parquet(first, index=False)
+    frame.to_parquet(second, index=False)
+    project.save_columns({
+        first.name: list(frame.columns),
+        second.name: list(frame.columns),
+    })
+    processed = project.workflow["tasks"][0].setdefault("params", {}).get(
+        "processed"
+    ) or []
+    processed.extend([
+        {
+            "name": "case.fcs", "source": "",
+            "parquet": str(first), "rows": int(len(frame)),
+        },
+        {
+            "name": "second.fcs", "source": "",
+            "parquet": str(second), "rows": int(len(frame)),
+        },
+    ])
+    project.workflow["tasks"][0]["params"]["processed"] = processed
+    folder = project.path / "Module" / "g-1"
+    folder.mkdir(parents=True, exist_ok=True)
+    gates = [
+        {
+            "id": "left", "name": "Left", "type": "range",
+            "x": "x", "y": None, "x1": 0.0, "x2": 45.0, "parent": None,
+        },
+        {
+            "id": "bottom", "name": "Bottom", "type": "range",
+            "x": "y", "y": None, "x1": 0.0, "x2": 45.0, "parent": None,
+        },
+    ]
+    (folder / "gates.json").write_text(
+        json.dumps({
+            "files": [str(first), str(second)],
+            "gates": gates,
+            "per_file": {},
+        }),
+        encoding="utf-8",
+    )
+    project.save()
+
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("rt-1", "region_table", "Region (table)")
+    harness.pump(300)
+    page = window.tabs.currentWidget()
+    ctx = window._ctx
+    from smage.modules.region_table import page as rt
+
+    page._region_files = [str(first), str(second)]
+    page._region_store["files"] = list(page._region_files)
+    page._region_preview["file"] = str(first)
+    page._region_axes.update({
+        "x": "x", "y": "y",
+        "x_scale": {"method": "linear"},
+        "y_scale": {"method": "linear"},
+    })
+    rt._region_rebuild_axes(ctx, page)
+    rt._region_rebuild_files(ctx, page)
+    rt._region_switch_file(ctx, page, str(first))
+    harness.wait_for(
+        lambda: getattr(page, "_region_scatter_item", None) is not None,
+        timeout=30, message="the preview scatter",
+    )
+    return window, project, page, ctx, str(first), str(second), rt
+
+
+@harness.case(
+    "mod.region_table.plot_types", "L4", "region_table", tags=("fast",)
+)
+def plot_types_and_overlay() -> None:
+    """Scatter keeps a palette; overlay reuses Figure's gate layers."""
+    from PySide6.QtWidgets import QCheckBox, QPushButton
+
+    from smage.widgets import picker as _widgets_picker
+    from smage.widgets.controls import _LogStepSpinBox
+
+    window, _project, page, ctx, first, second, rt = _plot_case(
+        "region_table_plot_types"
+    )
+    try:
+        harness.eq(page._region_plot_combo.count(), 2)
+        harness.eq(
+            page._region_plot_combo.currentData(), "scatter",
+            "scatter is the default plot type",
+        )
+        harness.check(page._region_palette_combo is not None)
+        harness.eq(page._region_filter_combo.count(), 3,
+                   "None + two upstream gates")
+        host = page._region_settings_layout.parentWidget()
+        fixed = next(
+            box for box in host.findChildren(QCheckBox)
+            if box.text() == "Fixed"
+        )
+        harness.check(not fixed.isChecked(), "points use the default size")
+
+        # Palette and point size are kept in the preview and the params.
+        palette_name = page._region_palette_combo.itemData(1)
+        page._region_palette_combo.setCurrentIndex(1)
+        harness.pump(150)
+        harness.eq(page._region_preview["palette"], palette_name)
+        harness.eq(page._region_params["preview_palette"], palette_name)
+        fixed.setChecked(True)
+        harness.pump(100)
+        host = page._region_settings_layout.parentWidget()
+        spins = host.findChildren(_LogStepSpinBox)
+        spins[-1].edit.setText("7")
+        spins[-1].edit.editingFinished.emit()
+        harness.pump(150)
+        harness.check(page._region_preview["fixed_point_size"])
+        harness.eq(page._region_preview["point_size"], 7.0)
+        harness.eq(page._region_params["preview_point_size"], 7.0)
+
+        # Point size is in pixels: the arrows change it by one, not ten.
+        spins[-1]._up.click()
+        harness.pump(100)
+        harness.eq(
+            page._region_preview["point_size"], 8.0,
+            "the up arrow adds one pixel",
+        )
+        spins[-1]._down.click()
+        harness.pump(100)
+        harness.eq(
+            page._region_preview["point_size"], 7.0,
+            "the down arrow removes one pixel",
+        )
+
+        # Overlay: the channel/palette controls are replaced by gate layers.
+        page._region_plot_combo.setCurrentIndex(
+            page._region_plot_combo.findData("overlay")
+        )
+        harness.pump(200)
+        harness.eq(page._region_preview["plot_type"], "overlay")
+        harness.eq(page._region_params["preview_plot_type"], "overlay")
+        harness.check(page._region_channel_combo is None)
+        harness.check(page._region_palette_combo is None)
+        host = page._region_settings_layout.parentWidget()
+        pick = next(
+            button for button in host.findChildren(QPushButton)
+            if button.text() == "Select gates…"
+        )
+        original_pick = _widgets_picker._pick_items_dialog
+        _widgets_picker._pick_items_dialog = lambda *a, **k: [
+            "Left", "Bottom",
+        ]
+        try:
+            pick.click()
+        finally:
+            _widgets_picker._pick_items_dialog = original_pick
+        harness.pump(300)
+        layers = page._region_preview["layers"]
+        harness.eq(len(layers), 2, "both gates became layers")
+        harness.eq(
+            {layer["gate_id"] for layer in layers}, {"left", "bottom"}
+        )
+        harness.check(all(layer.get("color") for layer in layers))
+        harness.eq(len(page._region_params["preview_layers"]), 2)
+        harness.wait_for(
+            lambda: getattr(page, "_region_scatter_item", None) is not None,
+            timeout=20, message="the overlay scatter",
+        )
+        item = page._region_scatter_item
+        harness.eq(
+            len({brush.color().getRgb()[:3] for brush in item.data["brush"]}),
+            3,
+            "two layer colours plus the neutral colour",
+        )
+
+        # The shared filter narrows the points for both plot types.
+        before = int(np.asarray(item.data["x"]).size)
+        filter_index = next(
+            index for index in range(page._region_filter_combo.count())
+            if (
+                (page._region_filter_combo.itemData(index) or {}).get(
+                    "gate_id"
+                ) == "left"
+            )
+        )
+        page._region_filter_combo.setCurrentIndex(filter_index)
+        harness.pump(300)
+        harness.eq(
+            page._region_preview["filter"],
+            {"task_id": "g-1", "gate_id": "left"},
+        )
+        harness.eq(
+            page._region_params["preview_filter"],
+            {"task_id": "g-1", "gate_id": "left"},
+        )
+        item = page._region_scatter_item
+        after = int(np.asarray(item.data["x"]).size)
+        harness.check(after < before, f"filter keeps fewer points: {after}")
+
+        # Switching files keeps every overlay setting.
+        rt._region_switch_file(ctx, page, second)
+        harness.pump(300)
+        harness.eq(page._region_preview["file"], second)
+        harness.eq(page._region_preview["plot_type"], "overlay")
+        harness.eq(page._region_preview["palette"], palette_name)
+        harness.check(page._region_preview["fixed_point_size"])
+        harness.eq(page._region_preview["point_size"], 7.0)
+        harness.eq(len(page._region_preview["layers"]), 2)
+        harness.eq(page._region_preview["filter"]["gate_id"], "left")
+
+        # Save and reopen: everything is restored.
+        rt._region_save_now(ctx, page)
+        ctx._close_module_page(page)
+        harness.pump(150)
+        window._open_module("rt-1", "region_table", "Region (table)")
+        harness.pump(500)
+        reopened = window.tabs.currentWidget()
+        harness.eq(reopened._region_preview["plot_type"], "overlay")
+        harness.eq(reopened._region_preview["palette"], palette_name)
+        harness.check(reopened._region_preview["fixed_point_size"])
+        harness.eq(reopened._region_preview["point_size"], 7.0)
+        harness.eq(len(reopened._region_preview["layers"]), 2)
+        harness.eq(
+            reopened._region_preview["filter"],
+            {"task_id": "g-1", "gate_id": "left"},
+        )
+        harness.eq(reopened._region_plot_combo.currentData(), "overlay")
     finally:
         harness.close_window(window)
 

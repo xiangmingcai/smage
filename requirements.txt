@@ -9,6 +9,7 @@ scipy
 pyarrow
 tifffile
 contourpy  # polygon outlines for the Region module (also via matplotlib)
+shapely>=2.0  # exact polygon boolean areas for Region Size Boolean Regions
 
 # Flow-cytometry data
 flowio

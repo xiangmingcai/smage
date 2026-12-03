@@ -4,6 +4,41 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.9.2] — 2026-12-03
+
+### Added
+
+- **Region Size**: **Boolean regions** combine the selected Regions with
+  **AND**, **OR** or **NOT** into new measurable entries. Each result is
+  named by its expression (`A OR (B, C)`) and appears as its own row in the
+  area table. A sample without one of the component Regions treats it as the
+  empty set and reports the case in the log.
+- **Region Size** computes **Coordinate area** for table Regions exactly on
+  the stored polygons, including Boolean results (new dependency: shapely).
+- **Region (table)**: **Plot type** switches the preview between **Scatter**
+  and **Overlay**. Scatter colours the points by a channel with a chosen
+  **Palette**; Overlay paints them by upstream **Gating** gates with colours
+  and drag-to-reorder layers, exactly like a Figure overlay plot. Both types
+  have a **Filter** and a fixed **Point size**.
+
+### Changed
+
+- **Region Size** is split into three parts (Regions, Boolean regions, Area
+  setting with Calculate). Calculations run in the background, the table
+  fills file by file with `…` for values still being computed, and the new
+  **Cancel** button stops the run.
+- The **Region Size** area table measures every row according to the current
+  **Area** setting — event count or coordinate area — and includes the
+  Boolean regions.
+- **Region (table)** keeps its preview filter, layers, palette, plot type
+  and point size when the data file changes, and saves them with the module.
+- **Region (table)** Regions tree columns can be dragged to any width; they
+  start at a 4 : 1 : 2 : 1 : 1 ratio.
+- The point-size arrows in **Figure** and **Region (table)** change the size
+  by one pixel instead of a factor of ten.
+- The overlay-plot settings shared by **Figure** and **Region (table)** now
+  live in one widget module; Figure's behaviour is unchanged.
+
 ## [0.9.1] — 2026-12-02
 
 ### Added

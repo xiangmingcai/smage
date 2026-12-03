@@ -2,15 +2,16 @@
 
 ## Highlights
 
-- **Figure** image plots load in the background: the module opens
-  immediately, the picture appears when its channels are ready, and zooming
-  or panning never blocks the window. Large files are no longer read whole
-  for a full-frame view.
-- **Calculation** **Add** rows take an optional **Constant**
-  (`Σ weight × channel + constant`, default 0, may be negative).
-- **Calculation** **Close** works without saving first — the
-  unsaved-changes prompt was silently swallowed by a dialog-parent error,
-  which is fixed (also in Data Import's Copy / Paste / Apply-to messages).
+- **Region Size** has **Boolean regions**: combine selected Regions with
+  **AND** / **OR** / **NOT**, see each result as its own row in the area
+  table, and measure it exactly — event count or coordinate area, including
+  table Regions. Calculations run in the background and can be cancelled.
+- **Region (table)** previews can be **Scatter** (channel colouring with a
+  palette) or **Overlay** (the same gate layers, colours and order as a
+  Figure overlay plot), both with a filter and a fixed point size; the
+  settings survive file changes and are saved with the module.
+- Point-size arrows in **Figure** and **Region (table)** now step by one
+  pixel, and the **Region (table)** Regions tree columns can be dragged.
 
 ## Downloads
 

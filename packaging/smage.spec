@@ -42,7 +42,7 @@ for _dist in (
     "scikit-learn", "scanpy", "anndata", "umap-learn", "numba", "llvmlite",
     "pynndescent", "igraph", "leidenalg", "louvain", "peacoqc-rs", "polars",
     "numpy", "pandas", "scipy", "pyarrow", "tifffile", "FlowIO",
-    "pyqtgraph", "matplotlib", "openTSNE",
+    "pyqtgraph", "matplotlib", "openTSNE", "shapely",
 ):
     try:
         datas += copy_metadata(_dist)
@@ -51,7 +51,10 @@ for _dist in (
 
 # Static analysis cannot follow importlib-based loading.
 hiddenimports = []
-for package in ("smage", "numba", "llvmlite", "pynndescent", "umap", "scanpy"):
+for package in (
+    "smage", "numba", "llvmlite", "pynndescent", "umap", "scanpy",
+    "shapely",
+):
     hiddenimports += collect_submodules(package)
 hiddenimports += [
     "peacoqc",

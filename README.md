@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.9.1`; modules and
+> **Status:** early development. The current release is `0.9.2`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,18 +17,18 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.9.1
+## What's new in 0.9.2
 
-- **Figure** image plots load in the background: the module opens
-  immediately, the picture appears when its channels are ready, and zooming
-  or panning never blocks the window. Large files no longer scan the whole
-  file for a full-frame view.
-- **Calculation** **Add** rows take an optional **Constant**:
-  `Σ weight × channel + constant` (default 0, may be negative).
-- **Calculation** **Close** now works without saving first: the
-  unsaved-changes prompt was silently swallowed by a dialog-parent error.
-  The same error in the Data Import Copy / Paste / Apply-to messages is
-  fixed, and opening a saved module no longer marks it as modified.
+- **Region Size** has **Boolean regions**: combine selected Regions with
+  **AND** / **OR** / **NOT**, see each result as its own row in the area
+  table, and measure it exactly — event count or coordinate area, including
+  table Regions. Calculations run in the background and can be cancelled.
+- **Region (table)** previews can be **Scatter** (channel colouring with a
+  palette) or **Overlay** (the same gate layers, colours and order as a
+  Figure overlay plot), both with a filter and a fixed point size. The
+  settings survive file changes and are saved with the module.
+- Point-size arrows in **Figure** and **Region (table)** now step by one
+  pixel, and the **Region (table)** Regions tree columns can be dragged.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -72,7 +72,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.9.1 was released. Use a **Python 3.11** environment
+were current when Smage 0.9.2 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

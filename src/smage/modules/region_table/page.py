@@ -85,6 +85,7 @@ from smage.widgets.controls import (
     _NoWheelSpinBox,
 )
 from smage.widgets.gate_editor.canvas import _GatePolygonROI, _GateViewBox
+from smage.widgets.plot import overlay as _widgets_plot_overlay
 from smage.widgets.plot import renderer as _widgets_plot_renderer
 from smage.widgets.plot_axes import _make_fit_plot_item, _make_sci_axis
 from smage.widgets.resources import _lock_pixmap
@@ -106,6 +107,52 @@ _REGION_ANCHOR_WARN_LIMIT = 100
 # mask spans the rings plus the polygon, sampled this many cells across its
 # longer side.  Table coordinates have no pixel grid of their own.
 _RT_EDIT_GRID = 512
+
+
+class _RegionTree(QTreeWidget):
+    """Regions tree whose columns can be dragged to any width.
+
+    The five columns (Region, Show, Convert as channel, Status, Downstream
+    visible) start at a 4:1:2:1:1 ratio of the panel width; the ratio is
+    applied once, when the tree is first laid out, and the user's own widths
+    are kept after that.
+    """
+
+    _COLUMN_RATIO = (4, 1, 2, 1, 1)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._ratio_pending = True
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._ratio_pending:
+            QTimer.singleShot(0, self._apply_column_ratio)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self._ratio_pending:
+            QTimer.singleShot(0, self._apply_column_ratio)
+
+    def _apply_column_ratio(self) -> None:
+        if not self._ratio_pending or not self.isVisible():
+            return
+        width = self.viewport().width()
+        if width <= 0:
+            return
+        self._ratio_pending = False
+        # Leave room for the vertical scrollbar so the columns do not make a
+        # horizontal scrollbar appear by a few pixels.
+        width = max(
+            0, width - self.verticalScrollBar().sizeHint().width()
+        )
+        if width <= 0:
+            return
+        total = sum(self._COLUMN_RATIO)
+        widths = [width * part // total for part in self._COLUMN_RATIO]
+        widths[-1] = width - sum(widths[:-1])
+        for column, column_width in enumerate(widths):
+            self.setColumnWidth(column, max(24, int(column_width)))
 
 
 def _region_default_preview_channel(ctx, path, task_id, axes) -> str | None:
@@ -480,6 +527,12 @@ def _build_region_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     page._region_detect_timer.timeout.connect(
         lambda: _region_poll_detect(ctx, page)
     )
+    plot_type = str(params.get("preview_plot_type") or "scatter")
+    if plot_type not in ("scatter", "overlay"):
+        plot_type = "scatter"
+    stored_filter = params.get("preview_filter")
+    if not isinstance(stored_filter, dict):
+        stored_filter = None
     page._region_preview = {
         "file": first,
         "file_name": _region_file_name(ctx, first, page._region_task_id)
@@ -487,6 +540,15 @@ def _build_region_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
         "channel": params.get("preview_channel"),
         "channel_min": params.get("preview_min"),
         "channel_max": params.get("preview_max"),
+        "plot_type": plot_type,
+        "palette": params.get("preview_palette") or "",
+        "fixed_point_size": bool(params.get("preview_fixed_point_size", False)),
+        "point_size": params.get("preview_point_size"),
+        "filter": stored_filter,
+        "layers": [
+            dict(layer) for layer in params.get("preview_layers") or []
+            if isinstance(layer, dict)
+        ],
     }
     if not page._region_preview["channel"]:
         page._region_preview["channel"] = _region_default_preview_channel(
@@ -618,7 +680,7 @@ def _region_left_panel(ctx, page) -> QWidget:
     rl.setContentsMargins(10, 8, 10, 10)
     rl.setSpacing(4)
     rl.addWidget(QLabel("<b>Regions</b>"))
-    region_tree = QTreeWidget()
+    region_tree = _RegionTree()
     region_tree.setColumnCount(5)
     region_tree.setHeaderLabels([
         "Region", "Show", "Convert as channel", "Status",
@@ -632,6 +694,8 @@ def _region_left_panel(ctx, page) -> QWidget:
     region_tree.setSelectionBehavior(
         QAbstractItemView.SelectionBehavior.SelectRows
     )
+    # Fallback widths until the tree is laid out; _RegionTree replaces them
+    # with its 4:1:2:1:1 ratio of the panel width.
     region_tree.setColumnWidth(0, 190)
     region_tree.setColumnWidth(1, 44)
     region_tree.setColumnWidth(2, 118)
@@ -639,10 +703,11 @@ def _region_left_panel(ctx, page) -> QWidget:
     region_tree.setColumnWidth(4, 112)
     header = region_tree.header()
     header.setStretchLastSection(False)
-    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-    for _column in (1, 2, 3, 4):
+    # Every border can be dragged, so the user can widen a column (the
+    # convert and status headers are long) and keep that width.
+    for _column in range(5):
         header.setSectionResizeMode(
-            _column, QHeaderView.ResizeMode.Fixed
+            _column, QHeaderView.ResizeMode.Interactive
         )
     region_tree.setStyleSheet(
         "QTreeWidget { background: #ffffff; border: 1px solid #d0d7e2; }"
@@ -1159,7 +1224,8 @@ def _region_render_image(ctx, page) -> None:
         )
         return
     max_points = 50_000
-    channel = preview.get("channel")
+    plot_type = preview.get("plot_type") or "scatter"
+    channel = preview.get("channel") if plot_type == "scatter" else None
     columns = [x_name, y_name]
     if channel and channel not in columns:
         columns.append(channel)
@@ -1197,6 +1263,20 @@ def _region_render_image(ctx, page) -> None:
     except (TypeError, ValueError):
         point_limit = 50000
     point_limit = max(1000, point_limit)
+    # An overlay/plain filter keeps the same rows in every redraw: only the
+    # points inside the selected gate (and its ancestors) are drawn.
+    filter_mask = None
+    if preview.get("filter"):
+        filter_mask, filter_error = ctx._figure_filter_mask(
+            preview, page._region_task_id
+        )
+        if filter_error:
+            _region_drop_view_items(page)
+            plot_widget.clear()
+            plot_widget.setTitle(
+                filter_error, color="#c0392b", size="10pt"
+            )
+            return
     # clear() does not remove items added to the viewbox (Region overlays,
     # gate ROIs), so remove them explicitly first.
     _region_drop_view_items(page)
@@ -1209,6 +1289,10 @@ def _region_render_image(ctx, page) -> None:
         np.asarray(arrays[y_name], dtype="float64"), y_cfg
     )
     keep = np.isfinite(x) & np.isfinite(y)
+    if filter_mask is not None:
+        mask_values = np.asarray(filter_mask, dtype=bool)
+        if _indices.size and int(_indices.max()) < mask_values.size:
+            keep = keep & mask_values[_indices]
     keep_index = np.flatnonzero(keep)
     # The pool holds far more rows than the scatter should draw; painting
     # hundreds of thousands of points blocks the window on every repaint.
@@ -1217,7 +1301,16 @@ def _region_render_image(ctx, page) -> None:
     x = x[keep_index]
     y = y[keep_index]
     brush = pg.mkBrush(60, 90, 140, 90)
-    if channel and channel in arrays:
+    if plot_type == "overlay":
+        colors = ctx._figure_overlay_point_colors(
+            {"layers": preview.get("layers") or []},
+            page._region_task_id, path, int(keep_index.size), keep,
+            _indices, True, None, point_limit,
+        )
+        brush = [
+            pg.mkBrush(int(r), int(g), int(b)) for r, g, b in colors
+        ]
+    elif channel and channel in arrays:
         values = np.asarray(arrays[channel], dtype="float64")
         # The pool holds pipeline values; Scale transforms are display-only.
         for config in _widgets_plot_renderer._figure_axis_scale_configs(
@@ -1236,9 +1329,12 @@ def _region_render_image(ctx, page) -> None:
             lo = auto_lo
         if not np.isfinite(hi) or hi <= lo:
             hi = lo + 1.0
+        from smage.core.settings import _default_palette
         from smage.widgets.colormap import _figure_colormap
 
-        cmap = _figure_colormap("viridis")
+        cmap = _figure_colormap(
+            preview.get("palette") or _default_palette()
+        )
         levels = cmap.map(np.linspace(0.0, 1.0, 256), mode="byte")
         palette = [
             pg.mkBrush(int(r), int(g), int(b)) for r, g, b, _a in levels
@@ -1247,8 +1343,14 @@ def _region_render_image(ctx, page) -> None:
                        0.0, 1.0)
         index = np.clip((norm * 255).astype(np.int64), 0, 255)
         brush = [palette[int(i)] for i in index]
+    if preview.get("fixed_point_size"):
+        point_size = _widgets_plot_renderer._point_size_px(
+            preview.get("point_size")
+        )
+    else:
+        point_size = _widgets_plot_renderer.POINT_SIZE_DEFAULT
     scatter = pg.ScatterPlotItem(
-        x=x, y=y, size=2.0, pen=pg.mkPen(None), brush=brush,
+        x=x, y=y, size=point_size, pen=pg.mkPen(None), brush=brush,
     )
     scatter.setZValue(1)
     # Cache the rendered points: moving a Region ROI or repainting the panel
@@ -1307,6 +1409,29 @@ def _region_fit_image(page) -> None:
         pass
 
 
+def _region_sync_preview_params(ctx, page) -> None:
+    """Copy the preview plot settings into the saved module params."""
+    preview = page._region_preview
+    params = page._region_params
+    params["preview_plot_type"] = preview.get("plot_type")
+    params["preview_palette"] = preview.get("palette")
+    params["preview_fixed_point_size"] = bool(
+        preview.get("fixed_point_size")
+    )
+    params["preview_point_size"] = preview.get("point_size")
+    params["preview_filter"] = preview.get("filter")
+    params["preview_layers"] = [
+        dict(layer) for layer in preview.get("layers") or []
+    ]
+
+
+def _region_preview_changed(ctx, page) -> None:
+    """A plot setting changed: persist it, mark dirty and redraw."""
+    _region_sync_preview_params(ctx, page)
+    _region_mark_dirty(ctx, page)
+    _region_render_image(ctx, page)
+
+
 def _region_rebuild_settings(ctx, page) -> None:
     layout = getattr(page, "_region_settings_layout", None)
     if layout is None:
@@ -1327,63 +1452,136 @@ def _region_rebuild_settings(ctx, page) -> None:
     file_combo.setEnabled(enabled)
     layout.addWidget(_widgets_panels._file_nav_row(ctx, file_combo, enabled))
 
-    layout.addWidget(QLabel("Channel"))
-    channel_combo = _NoWheelComboBox()
-    channel_combo.addItem("(none)", None)
-    rec = _widgets_plot_renderer._figure_record(ctx, preview.get("file"))
-    parquet = rec.get("parquet") if rec else preview.get("file")
-    columns = _region_numeric_columns(
-        ctx, parquet, page._region_task_id
-    ) if parquet else []
-    axes = {page._region_axes.get("x"), page._region_axes.get("y")}
-    for name in columns:
-        if name in axes:
-            continue
-        channel_combo.addItem(str(name), str(name))
-    channel = preview.get("channel")
-    index = channel_combo.findData(channel) if channel else 0
-    channel_combo.setCurrentIndex(max(0, index))
-    channel_combo.setEnabled(enabled and bool(columns))
-    layout.addWidget(channel_combo)
+    layout.addWidget(QLabel("Plot type"))
+    plot_combo = _NoWheelComboBox()
+    plot_combo.addItem("Scatter", "scatter")
+    plot_combo.addItem("Overlay", "overlay")
+    plot_combo.setCurrentIndex(
+        max(0, plot_combo.findData(preview.get("plot_type") or "scatter"))
+    )
+    plot_combo.setEnabled(enabled)
+    layout.addWidget(plot_combo)
 
-    channel_now = channel_combo.currentData()
-    configs = _widgets_plot_renderer._figure_axis_scale_configs(
-        ctx, page._region_task_id, parquet, channel_now
-    ) if channel_now else []
-    # A sampled distribution keeps the histogram instant on large tables;
-    # the level controls use it for Auto set and Reset too.
-    hist_values = None
-    if channel_now and parquet:
-        try:
-            rows = ctx._data_row_count(parquet)
-            sample_idx = _rt_sample_indices(rows, 200_000, _rt_seed(parquet))
-            sampled = _data_columns._column_data(
-                ctx, page._region_task_id, parquet, [channel_now],
-                sample_indices=sample_idx,
-            )
-            hist_values = sampled.get(channel_now)
-        except Exception:  # noqa: BLE001 - the histogram is optional
-            hist_values = None
-    _widgets_image_level._image_level_controls(
-        ctx, layout, channel_now,
-        preview.get("channel_min"), preview.get("channel_max"), enabled,
-        on_minmax=lambda lo, hi: _region_set_image_levels(ctx, page, lo, hi),
-        task_id=page._region_task_id,
-        parquet_path=parquet,
-        configs=configs,
-        values=hist_values,
+    # The filter is shared by both plot types; it is kept when the file
+    # changes.
+    layout.addWidget(QLabel("Filter"))
+    filter_combo = _NoWheelComboBox()
+    filter_combo.addItem("None", None)
+    current_filter = preview.get("filter") or {}
+    filter_options = _widgets_plot_overlay._overlay_filter_options(
+        ctx, page._region_task_id
     )
-    hint = QLabel(
-        "Points are coloured by the channel between Min and Max; detection "
-        "always reads the file through the pipeline."
-    )
-    hint.setWordWrap(True)
-    hint.setStyleSheet("color: #6b7785; font-size: 8pt;")
-    layout.addWidget(hint)
+    selected_filter = 0
+    for index, (label, value) in enumerate(filter_options, start=1):
+        filter_combo.addItem(label, value)
+        if (
+            value.get("task_id") == current_filter.get("task_id")
+            and value.get("gate_id") == current_filter.get("gate_id")
+        ):
+            selected_filter = index
+    filter_combo.setCurrentIndex(selected_filter)
+    filter_combo.setEnabled(enabled)
+    layout.addWidget(filter_combo)
+
+    plot_type = preview.get("plot_type") or "scatter"
+    channel_combo = None
+    palette_combo = None
+    if plot_type == "overlay":
+        # Gate layers, colours and point size, identical to Figure's
+        # overlay plot settings.
+        _widgets_plot_overlay._overlay_settings(
+            ctx, layout, preview, enabled, page._region_task_id,
+            on_change=lambda: _region_preview_changed(ctx, page),
+            on_rebuild=lambda: _region_rebuild_settings(ctx, page),
+        )
+    else:
+        layout.addWidget(QLabel("Channel"))
+        channel_combo = _NoWheelComboBox()
+        channel_combo.addItem("(none)", None)
+        rec = _widgets_plot_renderer._figure_record(ctx, preview.get("file"))
+        parquet = rec.get("parquet") if rec else preview.get("file")
+        columns = _region_numeric_columns(
+            ctx, parquet, page._region_task_id
+        ) if parquet else []
+        axes = {page._region_axes.get("x"), page._region_axes.get("y")}
+        for name in columns:
+            if name in axes:
+                continue
+            channel_combo.addItem(str(name), str(name))
+        channel = preview.get("channel")
+        index = channel_combo.findData(channel) if channel else 0
+        channel_combo.setCurrentIndex(max(0, index))
+        channel_combo.setEnabled(enabled and bool(columns))
+        layout.addWidget(channel_combo)
+
+        channel_now = channel_combo.currentData()
+        configs = _widgets_plot_renderer._figure_axis_scale_configs(
+            ctx, page._region_task_id, parquet, channel_now
+        ) if channel_now else []
+        # A sampled distribution keeps the histogram instant on large
+        # tables; the level controls use it for Auto set and Reset too.
+        hist_values = None
+        if channel_now and parquet:
+            try:
+                rows = ctx._data_row_count(parquet)
+                sample_idx = _rt_sample_indices(
+                    rows, 200_000, _rt_seed(parquet)
+                )
+                sampled = _data_columns._column_data(
+                    ctx, page._region_task_id, parquet, [channel_now],
+                    sample_indices=sample_idx,
+                )
+                hist_values = sampled.get(channel_now)
+            except Exception:  # noqa: BLE001 - the histogram is optional
+                hist_values = None
+        _widgets_image_level._image_level_controls(
+            ctx, layout, channel_now,
+            preview.get("channel_min"), preview.get("channel_max"), enabled,
+            on_minmax=lambda lo, hi: _region_set_image_levels(ctx, page, lo, hi),
+            task_id=page._region_task_id,
+            parquet_path=parquet,
+            configs=configs,
+            values=hist_values,
+        )
+        hint = QLabel(
+            "Points are coloured by the channel between Min and Max; "
+            "detection always reads the file through the pipeline."
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #6b7785; font-size: 8pt;")
+        layout.addWidget(hint)
+
+        from smage.core.settings import _default_palette
+
+        layout.addWidget(QLabel("Palette"))
+        palette_combo = _NoWheelComboBox()
+        ctx._populate_palette_combo(
+            palette_combo, preview.get("palette") or _default_palette()
+        )
+        palette_combo.setEnabled(enabled)
+        layout.addWidget(palette_combo)
+        _widgets_plot_overlay._point_size_settings(
+            ctx, layout, preview, enabled,
+            on_change=lambda: _region_preview_changed(ctx, page),
+        )
     layout.addStretch()
 
     def on_file():
         _region_switch_file(ctx, page, file_combo.currentData())
+
+    def on_plot_type(_=0):
+        kind = plot_combo.currentData() or "scatter"
+        if kind == preview.get("plot_type"):
+            return
+        preview["plot_type"] = kind
+        page._region_params["preview_plot_type"] = kind
+        _region_mark_dirty(ctx, page)
+        _region_rebuild_settings(ctx, page)
+        _region_render_image(ctx, page)
+
+    def on_filter(_=0):
+        preview["filter"] = filter_combo.currentData()
+        _region_preview_changed(ctx, page)
 
     def on_channel(_index=0):
         preview["channel"] = channel_combo.currentData()
@@ -1396,10 +1594,24 @@ def _region_rebuild_settings(ctx, page) -> None:
         _region_rebuild_settings(ctx, page)
         _region_render_image(ctx, page)
 
+    def on_palette(_index=0):
+        preview["palette"] = (
+            palette_combo.currentData() or palette_combo.currentText()
+        )
+        _region_preview_changed(ctx, page)
+
     file_combo.currentIndexChanged.connect(lambda _=0: on_file())
-    channel_combo.currentIndexChanged.connect(on_channel)
+    plot_combo.currentIndexChanged.connect(on_plot_type)
+    filter_combo.currentIndexChanged.connect(on_filter)
+    if channel_combo is not None:
+        channel_combo.currentIndexChanged.connect(on_channel)
+    if palette_combo is not None:
+        palette_combo.currentIndexChanged.connect(on_palette)
     page._region_file_combo = file_combo
     page._region_channel_combo = channel_combo
+    page._region_plot_combo = plot_combo
+    page._region_filter_combo = filter_combo
+    page._region_palette_combo = palette_combo
 
 
 # ---------------------------------------------------------------------------
@@ -5383,6 +5595,7 @@ def _region_save_now(ctx, page) -> None:
     params["preview_channel"] = page._region_preview.get("channel")
     params["preview_min"] = page._region_preview.get("channel_min")
     params["preview_max"] = page._region_preview.get("channel_max")
+    _region_sync_preview_params(ctx, page)
     _region_refresh_outputs(ctx, page)
     if ctx.project is not None:
         ctx.project.save()

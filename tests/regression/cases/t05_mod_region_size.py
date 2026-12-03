@@ -4,7 +4,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -803,6 +803,421 @@ def migrate_old_outputs() -> None:
         harness.eq(page._rs_table.item(0, 2).text(), "nuclei.tif")
         harness.eq(page._rs_table.item(0, 5).text(), "123")
     finally:
+        e2e.close_window(window)
+
+
+def _stub_boolean_dialog(first_key, op, other_keys):
+    """A stand-in for _RSBooleanDialog that returns one definition."""
+
+    class _Stub:
+        def __init__(self, _ctx, _page):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def definition(self):
+            return {
+                "first": first_key,
+                "op": op,
+                "others": list(other_keys),
+            }
+
+    return _Stub
+
+
+@harness.case("mod.region_size.boolean_dialog", "L4", "region_size",
+              tags=("fast",))
+def boolean_dialog_flow() -> None:
+    """The Boolean dialog offers compatible Regions and returns a definition."""
+    from smage.widgets import picker as _widgets_picker
+
+    project, region_task, _rs_task, first, second = _two_file_project(
+        "region_size_bool_dialog"
+    )
+    window = e2e.open_window(project)
+    try:
+        ctx = window._ctx
+        region_task = _write_store(ctx, region_task, first, second)
+        page = e2e.open_page(window, "rs-1", "region_size", "Region Size")
+        page._rs_options = _rs_page._rs_region_options(ctx, "rs-1")
+        by_label = {item["label"]: item["key"] for item in page._rs_options}
+        page._rs_selected = [by_label["A"], by_label["B"]]
+        _rs_page._rs_rebuild_panels(ctx, page)
+
+        split = page._rs_regions_split
+        harness.eq(split.count(), 3, "Regions | Boolean regions | Area")
+        harness.check(page._rs_boolean_list is not None)
+        harness.check(page._rs_boolean_add_btn.isEnabled(),
+                      "two selected Regions allow a Boolean Region")
+
+        dialog = _rs_page._RSBooleanDialog(ctx, page)
+        try:
+            harness.eq(dialog._first.count(), 2)
+            dialog._first.setCurrentIndex(dialog._first.findData(by_label["A"]))
+            original_pick = _widgets_picker._pick_items_dialog
+            _widgets_picker._pick_items_dialog = lambda *a, **k: ["B"]
+            try:
+                dialog._choose_others()
+            finally:
+                _widgets_picker._pick_items_dialog = original_pick
+            dialog._op.setCurrentIndex(dialog._op.findData("or"))
+            definition = dialog.definition()
+            harness.eq(definition["first"], by_label["A"])
+            harness.eq(definition["op"], "or")
+            harness.eq(definition["others"], [by_label["B"]])
+            harness.eq(dialog._others.count(), 1)
+            harness.check(dialog._ok.isEnabled(), "the dialog can be accepted")
+        finally:
+            dialog.deleteLater()
+
+        original_dialog = _rs_page._RSBooleanDialog
+        _rs_page._RSBooleanDialog = _stub_boolean_dialog(
+            by_label["A"], "or", [by_label["B"]]
+        )
+        try:
+            _rs_page._rs_add_boolean(ctx, page)
+        finally:
+            _rs_page._RSBooleanDialog = original_dialog
+        harness.eq(len(page._rs_booleans), 1)
+        harness.eq(page._rs_booleans[0]["name"], "A OR (B)")
+        harness.eq(page._rs_boolean_list.count(), 1)
+        harness.eq(
+            len(page._rs_params.get("boolean_regions") or []), 1,
+            "the definition is stored with the module",
+        )
+        harness.check(page._rs_boolean_del_btn.isEnabled(),
+                      "the new Boolean Region is selected")
+        page._rs_boolean_list.setCurrentRow(-1)
+        harness.check(not page._rs_boolean_del_btn.isEnabled(),
+                      "Delete needs a selected Boolean Region")
+        page._rs_boolean_list.setCurrentRow(0)
+        harness.check(page._rs_boolean_del_btn.isEnabled())
+    finally:
+        e2e.close_window(window)
+
+
+@harness.case("mod.region_size.boolean_image", "L4", "region_size",
+              tags=("fast",))
+def boolean_image_regions() -> None:
+    """AND / OR / NOT over Image Regions; missing components are empty."""
+    project, region_task, _rs_task, first, second = _two_file_project(
+        "region_size_bool_image"
+    )
+    window = e2e.open_window(project)
+    try:
+        ctx = window._ctx
+        region_task = _write_store(ctx, region_task, first, second)
+        page = e2e.open_page(window, "rs-1", "region_size", "Region Size")
+        page._rs_options = _rs_page._rs_region_options(ctx, "rs-1")
+        by_label = {item["label"]: item["key"] for item in page._rs_options}
+        page._rs_selected = [by_label["A"], by_label["B"]]
+        _rs_page._rs_rebuild_panels(ctx, page)
+        channels = region_task["params"]["channels"]
+        a_pixels = int(channels["r1"]["files"][first]["pixels"])
+        b_pixels = int(channels["r2"]["files"][first]["pixels"])
+        harness.check(a_pixels > 0 and b_pixels > 0, "fixture masks exist")
+
+        original_dialog = _rs_page._RSBooleanDialog
+        for op, name in (("or", "A OR (B)"), ("and", "A AND (B)"),
+                         ("not", "A NOT (B)")):
+            _rs_page._RSBooleanDialog = _stub_boolean_dialog(
+                by_label["A"], op, [by_label["B"]]
+            )
+            try:
+                _rs_page._rs_add_boolean(ctx, page)
+            finally:
+                _rs_page._RSBooleanDialog = original_dialog
+            harness.eq(page._rs_booleans[-1]["name"], name)
+            page._rs_boolean_list.setCurrentRow(
+                page._rs_boolean_list.count() - 1
+            )
+
+        _rs_page._rs_start_calculate(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is None, timeout=30,
+            message="Boolean image Region calculation",
+        )
+        harness.pump(400)
+        rows = page._rs_pending["rows"]
+        by = {
+            (row["region_label"], row["sample"]): row for row in rows
+        }
+        harness.eq(
+            by[("A OR (B)", first)]["value"], a_pixels + b_pixels,
+            "OR is the union of both masks",
+        )
+        harness.eq(
+            by[("A AND (B)", first)]["value"], 0,
+            "AND of disjoint Regions is empty",
+        )
+        harness.eq(
+            by[("A NOT (B)", first)]["value"], a_pixels,
+            "NOT subtracts the other Regions",
+        )
+        for label in ("A OR (B)", "A AND (B)", "A NOT (B)"):
+            harness.eq(by[(label, first)]["kind"], "pixels")
+            harness.eq(by[(label, second)]["value"], 0,
+                       "a missing component is the empty set")
+        log = page._rs_log.toPlainText()
+        harness.check("missing Region 'B'" in log,
+                      "a missing component is logged: " + log[-300:])
+
+        # A component that is no longer selected marks the Boolean invalid
+        # and is skipped with a warning.
+        page._rs_selected = [by_label["A"]]
+        _rs_page._rs_rebuild_panels(ctx, page)
+        harness.check(
+            "(missing region)" in page._rs_boolean_list.item(0).text(),
+            "the Boolean list flags the missing Region",
+        )
+        with harness.patch_dialogs(
+            _rs_page, warning=QMessageBox.StandardButton.Ok
+        ):
+            _rs_page._rs_start_calculate(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is None, timeout=30,
+            message="calculation with skipped Boolean Regions",
+        )
+        harness.pump(300)
+        labels = {row["region_label"] for row in page._rs_pending["rows"]}
+        harness.check(
+            not any(label.startswith("Boolean") for label in labels),
+            "skipped Boolean Regions add no rows",
+        )
+        harness.check(
+            "Skipped A OR (B)" in page._rs_log.toPlainText(),
+            "the skipped Boolean Region is logged",
+        )
+
+        # Delete a Boolean Region and save the definitions with the table.
+        page._rs_selected = [by_label["A"], by_label["B"]]
+        _rs_page._rs_rebuild_panels(ctx, page)
+        page._rs_boolean_list.setCurrentRow(0)
+        _rs_page._rs_delete_boolean(ctx, page)
+        harness.eq(len(page._rs_booleans), 2)
+        harness.eq(page._rs_boolean_list.count(), 2)
+        page._rs_boolean_list.setCurrentRow(0)
+        _rs_page._rs_delete_boolean(ctx, page)
+        harness.eq(len(page._rs_booleans), 1)
+        harness.eq(page._rs_booleans[0]["op"], "not",
+                   "the last Boolean Region stays")
+        _rs_page._rs_start_calculate(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is None, timeout=30,
+            message="recalculation after deleting Boolean Regions",
+        )
+        harness.pump(300)
+        _rs_page._rs_save(ctx, page)
+        stored = page._rs_params.get("boolean_regions") or []
+        harness.eq(len(stored), 1)
+        harness.eq(stored[0]["op"], "not")
+        saved_rows = len(page._rs_params["outputs"]["rows"])
+        harness.eq(saved_rows, 6, "2 Regions + 1 Boolean × 2 samples")
+
+        # Reopening restores the Boolean Region and its rows in the table.
+        ctx._close_module_page(page)
+        harness.pump(150)
+        window._open_module("rs-1", "region_size", "Region Size")
+        harness.pump(400)
+        reopened = window.tabs.currentWidget()
+        harness.eq(len(reopened._rs_booleans), 1)
+        harness.eq(reopened._rs_boolean_list.count(), 1)
+        harness.eq(reopened._rs_table.rowCount(), saved_rows)
+    finally:
+        e2e.close_window(window)
+
+
+@harness.case("mod.region_size.boolean_table", "L4", "region_size",
+              tags=("fast",))
+def boolean_table_regions() -> None:
+    """Table Boolean Regions use exact coordinate areas or event counts."""
+    project, first, second, frame = _table_project("region_size_bool_table")
+    window = e2e.open_window(project)
+    try:
+        ctx = window._ctx
+        _store, masks = _write_table_outputs(ctx, first, frame)
+        page = e2e.open_page(window, "rs-1", "region_size", "Region Size")
+        page._rs_options = _rs_page._rs_region_options(ctx, "rs-1")
+        by_label = {item["label"]: item["key"] for item in page._rs_options}
+        page._rs_selected = [by_label["Square"], by_label["Triangle"]]
+        page._rs_files = [first, second]
+        _rs_page._rs_rebuild_panels(ctx, page)
+
+        original_dialog = _rs_page._RSBooleanDialog
+        for op in ("or", "and", "not"):
+            _rs_page._RSBooleanDialog = _stub_boolean_dialog(
+                by_label["Square"], op, [by_label["Triangle"]]
+            )
+            try:
+                _rs_page._rs_add_boolean(ctx, page)
+            finally:
+                _rs_page._RSBooleanDialog = original_dialog
+
+        _rs_page._rs_start_calculate(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is None, timeout=30,
+            message="Boolean table coordinate areas",
+        )
+        harness.pump(400)
+        by = {
+            (row["region_label"], row["sample"]): row
+            for row in page._rs_pending["rows"]
+        }
+        harness.eq(page._rs_table_area, "coordinate_area")
+        names = [item["name"] for item in page._rs_booleans]
+        harness.eq(names, ["Square OR (Triangle)", "Square AND (Triangle)",
+                           "Square NOT (Triangle)"])
+        harness.eq(by[(names[0], first)]["kind"], "coordinate_area")
+        harness.eq(by[(names[0], first)]["value"], 150.0,
+                   "OR coordinate area is the union (100 + 50)")
+        harness.eq(by[(names[1], first)]["value"], 0.0,
+                   "AND coordinate area of disjoint Regions is 0")
+        harness.eq(by[(names[2], first)]["value"], 100.0,
+                   "NOT coordinate area is Square minus Triangle")
+        for name in names:
+            harness.eq(
+                by[(name, second)]["value"], 0.0,
+                "a missing Table Region Sample is the empty set",
+            )
+        harness.check(
+            "missing Region" in page._rs_log.toPlainText(),
+            "missing table components are logged",
+        )
+
+        # Events counts the boolean columns instead of polygon areas.
+        page._rs_area_events.setChecked(True)
+        harness.pump(150)
+        _rs_page._rs_start_calculate(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is None, timeout=30,
+            message="Boolean table event counts",
+        )
+        harness.pump(400)
+        by = {
+            (row["region_label"], row["sample"]): row
+            for row in page._rs_pending["rows"]
+        }
+        square_events = int(masks["Square"].sum())
+        triangle_events = int(masks["Triangle"].sum())
+        harness.eq(by[(names[0], first)]["kind"], "events")
+        harness.eq(
+            by[(names[0], first)]["value"],
+            square_events + triangle_events,
+            "OR events are the union of the converted columns",
+        )
+        harness.eq(by[(names[1], first)]["value"], 0,
+                   "AND events of disjoint Regions is 0")
+        harness.eq(by[(names[2], first)]["value"], square_events,
+                   "NOT events keep the Square events")
+    finally:
+        e2e.close_window(window)
+
+
+@harness.case("mod.region_size.progressive_cancel", "L4", "region_size",
+              tags=("fast",))
+def progressive_table_and_cancel() -> None:
+    """The table fills file by file; Cancel aborts without storing a table."""
+    import time
+
+    project, region_task, _rs_task, first, second = _two_file_project(
+        "region_size_progressive"
+    )
+    window = e2e.open_window(project)
+    original = _rs_page._RegionSizeWorker._file_values
+    try:
+        ctx = window._ctx
+        region_task = _write_store(ctx, region_task, first, second)
+        page = e2e.open_page(window, "rs-1", "region_size", "Region Size")
+        page._rs_options = _rs_page._rs_region_options(ctx, "rs-1")
+        by_label = {item["label"]: item["key"] for item in page._rs_options}
+        page._rs_selected = [by_label["A"]]
+        _rs_page._rs_rebuild_panels(ctx, page)
+
+        def slow(*args, **kwargs):
+            time.sleep(0.5)
+            return original(*args, **kwargs)
+
+        _rs_page._RegionSizeWorker._file_values = staticmethod(slow)
+        _rs_page._rs_start_calculate(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is not None
+            and page._rs_state.get("done", 0) >= 1,
+            timeout=20, message="the first file to finish",
+        )
+        harness.pump(150)
+        outputs = page._rs_pending
+        harness.check(outputs is not None, "a table exists while running")
+        done_rows = [
+            row for row in outputs["rows"] if row["sample"] == first
+        ]
+        pending_rows = [
+            row for row in outputs["rows"] if row["sample"] == second
+        ]
+        harness.check(
+            done_rows and all(
+                row["value"] is not _rs_page._PENDING_VALUE
+                for row in done_rows
+            ),
+            "the finished file's cells are filled",
+        )
+        harness.check(
+            pending_rows and all(
+                row["value"] is _rs_page._PENDING_VALUE
+                for row in pending_rows
+            ),
+            "the unread file's cells stay pending",
+        )
+        pending_index = next(
+            index for index, row in enumerate(outputs["rows"])
+            if row["sample"] == second
+        )
+        harness.eq(
+            page._rs_table.item(pending_index, 5).text(), "…",
+            "the table marks files it has not read yet",
+        )
+        harness.check(
+            not page._rs_save_btn.isEnabled(),
+            "Save stays off while the calculation runs",
+        )
+
+        _rs_page._rs_cancel_calculation(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is None, timeout=20,
+            message="the cancelled calculation to stop",
+        )
+        harness.pump(200)
+        harness.check(
+            page._rs_pending is None, "a cancelled run stores no table"
+        )
+        harness.check(
+            "cancelled" in page._rs_status.text().lower(),
+            page._rs_status.text(),
+        )
+        harness.check(not page._rs_cancel_btn.isEnabled())
+        harness.check(
+            page._rs_calculate_btn.isEnabled(),
+            "Calculate is available again after cancelling",
+        )
+        harness.check(not page._rs_save_btn.isEnabled())
+
+        # The worker keeps working after a cancel.
+        _rs_page._RegionSizeWorker._file_values = staticmethod(original)
+        _rs_page._rs_start_calculate(ctx, page)
+        harness.wait_for(
+            lambda: page._rs_state is None and page._rs_pending is not None,
+            timeout=30, message="a calculation after cancelling",
+        )
+        harness.check(page._rs_pending is not None)
+        harness.check(
+            all(
+                row["value"] is not _rs_page._PENDING_VALUE
+                for row in page._rs_pending["rows"]
+            ),
+            "the finished table has no pending cells",
+        )
+    finally:
+        _rs_page._RegionSizeWorker._file_values = staticmethod(original)
         e2e.close_window(window)
 
 

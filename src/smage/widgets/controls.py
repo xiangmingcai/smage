@@ -172,16 +172,24 @@ class _SizeField(QWidget):
 
 
 class _LogStepSpinBox(QWidget):
-    """Narrow numeric field: text shown as typed; ▲/▼ step ×10 / ÷10.
+    """Narrow numeric field: text shown as typed.
+
+    ▲/▼ step ×10 / ÷10 by default.  With `step` they add or subtract that
+    fixed amount instead (point sizes step by 1) and stay at or above
+    `minimum`.
 
     `decimals` fixes how many decimals are shown and stored (axis ranges use 1).
     """
 
-    def __init__(self, value, on_change, decimals: int | None = None) -> None:
+    def __init__(self, value, on_change, decimals: int | None = None,
+                 step: float | None = None,
+                 minimum: float | None = None) -> None:
         super().__init__()
         self._value = value
         self._on_change = on_change
         self._decimals = decimals
+        self._step_size = step
+        self._minimum = minimum
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
         lay = QHBoxLayout(self)
@@ -203,13 +211,17 @@ class _LogStepSpinBox(QWidget):
         self._up.setFixedSize(16, 12)
         self._up.setAutoRaise(True)
         self._up.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._up.clicked.connect(lambda: self._step(10.0))
         self._down = QToolButton()
         self._down.setText("▼")
         self._down.setFixedSize(16, 12)
         self._down.setAutoRaise(True)
         self._down.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._down.clicked.connect(lambda: self._step(0.1))
+        if step is None:
+            self._up.clicked.connect(lambda: self._step(10.0))
+            self._down.clicked.connect(lambda: self._step(0.1))
+        else:
+            self._up.clicked.connect(lambda: self._step_by(step))
+            self._down.clicked.connect(lambda: self._step_by(-step))
         btns.addWidget(self._up)
         btns.addWidget(self._down)
         lay.addLayout(btns)
@@ -251,6 +263,19 @@ class _LogStepSpinBox(QWidget):
     def _step(self, factor: float) -> None:
         base = 1.0 if self.edit.text().strip() == "" else self._current_value()
         self._value = self._round(base * factor)
+        self.edit.setText(self._format(self._value))
+        if self._on_change is not None:
+            self._on_change(self._value)
+
+    def _step_by(self, delta: float) -> None:
+        if self.edit.text().strip() == "":
+            base = self._minimum if self._minimum is not None else 0.0
+        else:
+            base = self._current_value()
+        value = self._round(base + delta)
+        if self._minimum is not None and value < self._minimum:
+            value = self._minimum
+        self._value = value
         self.edit.setText(self._format(self._value))
         if self._on_change is not None:
             self._on_change(self._value)

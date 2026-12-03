@@ -16,6 +16,7 @@ This file is a summary — the authoritative text lives in each package's own
 | numpy | 2.4.6 | BSD 3-Clause | Some vendored components carry their own permissive notices (see `numpy/LICENSE.txt`). |
 | pandas | 3.0.6 | BSD 3-Clause | Copyright (c) 2008-2011 AQR Capital Management, LLC, Lambda Foundry, Inc. and PyData Development Team; Copyright (c) 2011-2026 open source contributors. |
 | scipy | 1.17.1 | BSD 3-Clause | Copyright (c) 2001-2002 Enthought, Inc.; 2003 SciPy Developers. |
+| shapely | 2.2.0 | BSD 3-Clause | Exact polygon geometry for Region Size Boolean Regions. |
 | pyarrow | 26.0.0 | Apache License 2.0 | Include the full Apache 2.0 license text and its `NOTICE`. |
 | tifffile | 2026.3.3 | BSD 3-Clause | |
 | flowio | 1.4.0 | BSD 3-Clause | Copyright (c) 2019, Scott White. |

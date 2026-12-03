@@ -17,7 +17,7 @@ This module works only with table files. Images use
 | Left middle | Internal **detection gates** (rect / ellipse / polygon / boolean). |
 | Left bottom | The **Region tree**: Region → Sample → Sub-region, with **Convert as channel**, **Status** and **Downstream visible**. |
 | Middle | Scatter preview with the Gating and Region tools; the detection panel is below it. |
-| Right top | **Plot settings**: file and colour channel with Min/Max, histogram, Auto set and Reset. |
+| Right top | **Plot settings**: file, plot type (Scatter / Overlay), filter, colour channel with Min/Max and palette, and the point size. |
 | Right middle | **Region setting**: drawing style of the selected Region. |
 | Right bottom | **Log**: detection progress and results. |
 
@@ -32,12 +32,27 @@ touch existing Regions.
 
 ## Plot settings
 
-**File** chooses the previewed file. **Channel** colours the scatter points by
-one numeric column of that file; the Min/Max fields below it set the colour
-range, with the channel's signal histogram, **Auto set** (0.5 % and 99.5 %
-percentiles) and **Reset** (full range). The histogram is read from a sample
-of the channel, so it is instant on large tables. These settings only affect
-the preview, never detection or a converted Region.
+**File** chooses the previewed file. **Plot type** offers two previews:
+
+- **Scatter** (default) — **Channel** colours the points by one numeric
+  column of that file; the Min/Max fields below it set the colour range, with
+  the channel's signal histogram, **Auto set** (0.5 % and 99.5 %
+  percentiles) and **Reset** (full range). **Palette** chooses the colour map.
+  The histogram is read from a sample of the channel, so it is instant on
+  large tables.
+- **Overlay** — points are painted by **Layers**, which are gates from
+  upstream [Gating](gating.md) modules (the same layer table as a Figure
+  overlay plot, with Show / colour and drag-to-reorder). **Select gates…**
+  chooses the layers; a point inside several layers takes the topmost layer's
+  colour, and points outside every layer stay neutral.
+
+**Filter** (both plot types) keeps only the rows inside a gate (and its
+ancestors) from an upstream Gating module. **Point size** uses the size in
+the input field when **Fixed** is ticked; otherwise the default size is used.
+
+The filter, layers, palette, plot type and point size are kept when the file
+changes, and saved with the module. These settings only affect the preview,
+never detection or a converted Region.
 
 ## Detection
 
