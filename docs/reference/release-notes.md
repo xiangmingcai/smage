@@ -3,6 +3,17 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.9.3 — 2026-12-04
+
+- **Region (table)**: polygon anchors can be placed on a plotted point
+  again — **Region in**, **Region out**, **Add Sub-region** and the
+  detection-gate polygon tool no longer lose the click when a cell lies
+  under the cursor.
+- **Region (table)**: anchors can also be placed over a detection gate;
+  gate ROIs are non-movable while drawing and restored afterwards.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.9.2 — 2026-12-03
 
 - **Region Size**: **Boolean regions** combine selected Regions with

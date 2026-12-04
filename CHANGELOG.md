@@ -4,6 +4,19 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.9.3] — 2026-12-04
+
+### Fixed
+
+- **Region (table)**: polygon anchors can be placed on top of a plotted
+  point again. The preview scatter no longer consumes the click, which had
+  blocked **Region in**, **Region out**, **Add Sub-region** and the
+  detection-gate polygon tool wherever a cell happened to lie under the
+  cursor.
+- **Region (table)**: anchors can also be placed over a detection gate.
+  Gate ROIs are made non-movable while a drawing tool is active, so their
+  shape no longer swallows the click; they are restored when drawing ends.
+
 ## [0.9.2] — 2026-12-03
 
 ### Added

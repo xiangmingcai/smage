@@ -1393,5 +1393,73 @@ def plot_types_and_overlay() -> None:
         harness.close_window(window)
 
 
+@harness.case(
+    "mod.region_table.draw_over_points", "L4", "region_table", tags=("fast",)
+)
+def draw_over_points() -> None:
+    """Polygon anchors stick even over a plotted point or a detection gate."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtTest import QTest
+
+    window, _project, page, ctx, first, _second, rt = _plot_case(
+        "region_table_draw_over_points"
+    )
+    try:
+        viewbox = page._region_viewbox
+        plot_widget = page._region_plot_widget
+        # A gate covering the anchor positions: its ROI (and handles) must
+        # let the drawing click through as well.
+        page._region_store["gates"] = [{
+            "id": "det", "name": "Detect", "type": "rect",
+            "pos": [5.0, 5.0], "size": [30.0, 30.0], "parent": None,
+        }]
+        rt._region_sync_gate_rois(ctx, page)
+        gate_roi = page._region_gate_rois["det"]
+        rt._region_add_region(ctx, page)
+        rt._region_set_region_tool(ctx, page, "region_in")
+        harness.eq(page._region_region_tool, "region_in")
+        harness.check(
+            not gate_roi.translatable,
+            "the gate ROI lets a drawing click through",
+        )
+
+        def click(x, y, button=Qt.MouseButton.LeftButton):
+            scene_pos = viewbox.mapViewToScene(QPointF(x, y))
+            pos = plot_widget.mapFromScene(scene_pos)
+            # Hover first: a movable ROI accepts clicks from its hover, and
+            # the click must still reach the ViewBox.
+            QTest.mouseMove(plot_widget.viewport(), pos)
+            harness.pump(50)
+            QTest.mouseClick(
+                plot_widget.viewport(), button,
+                Qt.KeyboardModifier.NoModifier, pos,
+            )
+            harness.pump(50)
+
+        # (10, 20) is a plotted point inside the gate rectangle.
+        click(10.0, 20.0)
+        harness.eq(
+            len(viewbox._polygon_pts), 1,
+            "a click on a plotted point places an anchor",
+        )
+        click(12.0, 20.0)
+        click(12.0, 24.0)
+        harness.eq(len(viewbox._polygon_pts), 3)
+        click(50.0, 70.0, Qt.MouseButton.RightButton)
+        harness.eq(viewbox._polygon_pts, [], "the polygon finished")
+        region = page._region_store["regions"][0]
+        sample = region["samples"][first]
+        harness.eq(
+            len(sample.get("sub_regions") or []), 1,
+            "the drawn polygon became a Sub-region",
+        )
+        harness.check(
+            gate_roi.translatable,
+            "the gate ROI is editable again after drawing",
+        )
+    finally:
+        harness.close_window(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

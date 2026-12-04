@@ -84,7 +84,11 @@ from smage.widgets.controls import (
     _NoWheelDoubleSpinBox,
     _NoWheelSpinBox,
 )
-from smage.widgets.gate_editor.canvas import _GatePolygonROI, _GateViewBox
+from smage.widgets.gate_editor.canvas import (
+    _GatePolygonROI,
+    _GateViewBox,
+    _NoClickScatter,
+)
 from smage.widgets.plot import overlay as _widgets_plot_overlay
 from smage.widgets.plot import renderer as _widgets_plot_renderer
 from smage.widgets.plot_axes import _make_fit_plot_item, _make_sci_axis
@@ -1349,7 +1353,11 @@ def _region_render_image(ctx, page) -> None:
         )
     else:
         point_size = _widgets_plot_renderer.POINT_SIZE_DEFAULT
-    scatter = pg.ScatterPlotItem(
+    # A plain ScatterPlotItem accepts clicks that land on a spot, which would
+    # stop the polygon tools from placing an anchor there: the ViewBox never
+    # sees the click.  Figure and Gating use the same click-transparent
+    # scatter for this reason.
+    scatter = _NoClickScatter(
         x=x, y=y, size=point_size, pen=pg.mkPen(None), brush=brush,
     )
     scatter.setZValue(1)
@@ -1987,6 +1995,45 @@ def _region_unify_gate(ctx, page, gate_id) -> None:
     _region_mark_dirty(ctx, page)
 
 
+def _region_gate_mouse(page, pass_through: bool) -> None:
+    """Let drawing clicks pass through the detection-gate ROIs.
+
+    pyqtgraph hands a click to the topmost item whose hover accepted it, and
+    a movable ROI accepts clicks over its shape.  An anchor placed on a gate
+    would therefore never reach the ViewBox.  The ROIs (and a polygon gate's
+    line segments) are made non-movable while a drawing tool is active and
+    restored when it ends.
+    """
+    saved = getattr(page, "_region_gate_mouse_saved", None)
+    if not pass_through:
+        for item, movable in saved or []:
+            try:
+                item.translatable = movable
+            except RuntimeError:
+                pass  # the ROI was rebuilt while drawing
+        page._region_gate_mouse_saved = []
+        return
+    if saved is None:
+        saved = []
+        page._region_gate_mouse_saved = saved
+    known = {id(item) for item, _movable in saved}
+    for roi in list((page._region_gate_rois or {}).values()):
+        items = [roi]
+        try:
+            items += list(getattr(roi, "segments", None) or [])
+        except (AttributeError, RuntimeError):
+            pass
+        for item in items:
+            if id(item) in known:
+                continue
+            try:
+                saved.append((item, item.translatable))
+                item.translatable = False
+            except (AttributeError, RuntimeError):
+                continue
+            known.add(id(item))
+
+
 def _region_clear_region_tool(page) -> None:
     page._region_region_tool = None
     page._region_region_target = None
@@ -2002,6 +2049,7 @@ def _region_set_gate_tool(ctx, page, key) -> None:
     active = page._region_gate_tool == key
     page._region_gate_tool = None if active else key
     page._region_viewbox.set_gate_tool(page._region_gate_tool)
+    _region_gate_mouse(page, bool(page._region_gate_tool))
     for name, button in page._region_tool_buttons.items():
         button.setChecked(name == page._region_gate_tool)
     if page._region_gate_tool:
@@ -2012,6 +2060,7 @@ def _region_cancel_drawing(ctx, page) -> None:
     page._region_gate_tool = None
     _region_clear_region_tool(page)
     page._region_viewbox.set_gate_tool(None)
+    _region_gate_mouse(page, False)
     for button in page._region_tool_buttons.values():
         button.setChecked(False)
     if getattr(page, "_region_edit_boundary", None):
@@ -2125,6 +2174,9 @@ def _region_set_region_tool(ctx, page, key) -> None:
     page._region_region_tool = key
     page._region_region_target = target
     page._region_viewbox.set_gate_tool("polygon")
+    # Anchors may sit on a detection gate: let the click through while
+    # drawing.
+    _region_gate_mouse(page, True)
     for button in page._region_tool_buttons.values():
         button.setChecked(False)
     for name, button in page._region_region_buttons.items():
@@ -2479,6 +2531,10 @@ def _region_sync_gate_rois(ctx, page) -> None:
             lambda r=roi, g=gate: _region_on_gate_roi_changed(ctx, page, g, r)
         )
         page._region_gate_rois[gate_id] = roi
+    # Rebuilt ROIs are new items: keep them click-through while a drawing
+    # tool is still active.
+    if page._region_region_tool or page._region_gate_tool:
+        _region_gate_mouse(page, True)
 
 
 def _region_on_gate_roi_changed(ctx, page, gate, roi) -> None:

@@ -2,16 +2,12 @@
 
 ## Highlights
 
-- **Region Size** has **Boolean regions**: combine selected Regions with
-  **AND** / **OR** / **NOT**, see each result as its own row in the area
-  table, and measure it exactly — event count or coordinate area, including
-  table Regions. Calculations run in the background and can be cancelled.
-- **Region (table)** previews can be **Scatter** (channel colouring with a
-  palette) or **Overlay** (the same gate layers, colours and order as a
-  Figure overlay plot), both with a filter and a fixed point size; the
-  settings survive file changes and are saved with the module.
-- Point-size arrows in **Figure** and **Region (table)** now step by one
-  pixel, and the **Region (table)** Regions tree columns can be dragged.
+- **Region (table)**: polygon anchors can be placed on top of a plotted
+  point again. The preview scatter no longer consumes the click, so
+  **Region in**, **Region out**, **Add Sub-region** and the
+  detection-gate polygon tool work anywhere on the plot.
+- **Region (table)**: anchors can also be placed over a detection gate;
+  the gate ROIs let the drawing click through and stay editable afterwards.
 
 ## Downloads
 
