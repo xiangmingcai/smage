@@ -91,11 +91,15 @@ class _GateViewBox(pg.ViewBox):
     """Scatter ViewBox that draws gate ROIs (rectangle / ellipse / polygon)."""
 
     def __init__(self, on_gate_created, on_empty_click=None,
-                 on_context_menu=None, *args, **kwargs):
+                 on_context_menu=None, on_move_drag=None, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._on_gate_created = on_gate_created
         self._on_empty_click = on_empty_click
         self._on_context_menu = on_context_menu
+        # Optional owner-supplied drag handler (e.g. Region (table)'s move
+        # tool).  While enabled it replaces the ViewBox pan for left drags.
+        self._on_move_drag = on_move_drag
+        self._move_tool = False
         # Colour used while drawing gates (kept in sync with the settings).
         self.gate_color = _GATE_COLOR_DEFAULT
         self._tool = None  # "rect" | "ellipse" | "polygon" | ...
@@ -104,6 +108,9 @@ class _GateViewBox(pg.ViewBox):
         self._rubber = None
         self._first_highlight = None
         self._polygon_pts = []
+        # Last hover position, so deleting an anchor can keep the rubber
+        # band pointing at the cursor.
+        self._polygon_hover = None
         self._range_x1 = None
         self._range_y1 = None
         self._range_anchor = None
@@ -118,7 +125,12 @@ class _GateViewBox(pg.ViewBox):
         self._cancel_preview()
         self._tool = tool
         self._polygon_pts = []
+        self._polygon_hover = None
         self._range_x1 = None
+
+    def set_move_tool(self, active: bool) -> None:
+        """Route left drags to the owner's move handler instead of panning."""
+        self._move_tool = bool(active)
 
     def _cancel_preview(self) -> None:
         # Items whose C++ object was already destroyed (e.g. by a rebuild) are
@@ -148,6 +160,7 @@ class _GateViewBox(pg.ViewBox):
         self._range_arrow = None
         self._start = None
         self._polygon_pts = []
+        self._polygon_hover = None
         self._range_x1 = None
         self._range_y1 = None
         self._release_view()
@@ -195,6 +208,14 @@ class _GateViewBox(pg.ViewBox):
 
     # -- rectangle / ellipse (click-drag) -----------------------------------
     def mouseDragEvent(self, ev, axis=None) -> None:
+        if self._move_tool and ev.button() == Qt.MouseButton.LeftButton:
+            if self._on_move_drag is not None:
+                try:
+                    self._on_move_drag(ev)
+                except Exception as exc:  # noqa: BLE001 - never escape to Qt
+                    _log_exception(exc)
+            ev.accept()
+            return
         if self._tool in ("rect", "ellipse"):
             # Exceptions must never escape a Qt virtual override: PySide6
             # terminates the whole application when that happens, which looks
@@ -343,6 +364,20 @@ class _GateViewBox(pg.ViewBox):
             self._on_empty_click()
         super().mouseClickEvent(ev)
 
+    def remove_last_polygon_point(self) -> bool:
+        """Drop the most recent anchor of the polygon being drawn.
+
+        Returns True when an anchor was removed, so the caller can tell
+        Delete / Backspace apart from a press with nothing to undo.
+        """
+        if self._tool != "polygon" or not self._polygon_pts:
+            return False
+        self._polygon_pts.pop()
+        # Keep the rubber band pointing at the last hover position; without
+        # it the preview would vanish until the mouse moves again.
+        self._update_polygon_preview(self._polygon_hover)
+        return True
+
     def _near_first_anchor(self, p) -> bool:
         """True when the cursor is within a few pixels of the polygon's first anchor."""
         if not self._polygon_pts:
@@ -417,6 +452,7 @@ class _GateViewBox(pg.ViewBox):
                 if not ev.isExit() and self._polygon_pts:
                     p = self.mapSceneToView(ev.scenePos())
                     mouse_pos = (p.x(), p.y())
+                self._polygon_hover = mouse_pos
                 self._update_polygon_preview(mouse_pos)
             elif self._tool == "range":
                 mouse_pos = None

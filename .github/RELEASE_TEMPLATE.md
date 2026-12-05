@@ -2,12 +2,15 @@
 
 ## Highlights
 
-- **Region (table)**: polygon anchors can be placed on top of a plotted
-  point again. The preview scatter no longer consumes the click, so
-  **Region in**, **Region out**, **Add Sub-region** and the
-  detection-gate polygon tool work anywhere on the plot.
-- **Region (table)**: anchors can also be placed over a detection gate;
-  the gate ROIs let the drawing click through and stay editable afterwards.
+- **Region (table)** has a **Region move** tool: drag the selected
+  Sub-region with the mouse, repeat as needed, and click the button again
+  to stop. Moves stay in memory until the module is saved.
+- While drawing a polygon, **Delete** / **Backspace** undo the last anchor;
+  press repeatedly to remove several (Region in / out, Add Sub-region and
+  the detection-gate Polygon tool).
+- Region in / out now combine polygons with the Sub-region exactly, so an
+  unchanged boundary no longer shifts after an edit and a distant polygon
+  never distorts it. Hidden Sub-regions cannot be moved or edited.
 
 ## Downloads
 

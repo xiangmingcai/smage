@@ -501,7 +501,11 @@ def _build_region_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     page._region_region_target = None
     page._region_gate_rois = {}
     page._region_overlay_items = []
+    # (region id, sub-region id) -> overlay item, for the move tool.
+    page._region_overlay_items_by_sub = {}
     page._region_grid_items = []
+    page._region_move_mode = False
+    page._region_move_drag = None
     page._region_edit_rois = []
     # Set only by the Region tree's "Edit boundary" action.  Selecting a
     # Sub-region otherwise just highlights it; building anchor handles for a
@@ -922,6 +926,19 @@ def _region_middle_panel(ctx, page) -> QWidget:
         )
         tl.addWidget(btn)
         page._region_region_buttons[key] = btn
+    move_btn = QPushButton("Region move")
+    move_btn.setToolTip(
+        "Drag the selected Sub-region with the mouse; click again to stop."
+    )
+    move_btn.setFixedHeight(30)
+    move_btn.setCheckable(True)
+    move_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    move_btn.setEnabled(not page._region_locked)
+    move_btn.clicked.connect(
+        lambda _=False: _region_toggle_move(ctx, page)
+    )
+    tl.addWidget(move_btn)
+    page._region_move_btn = move_btn
     tl.addStretch()
     top_lay.addWidget(tools)
     escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), page)
@@ -933,6 +950,7 @@ def _region_middle_panel(ctx, page) -> QWidget:
             ctx, page, tool, roi
         ),
         on_empty_click=lambda: None,
+        on_move_drag=lambda ev: _region_move_drag(ctx, page, ev),
     )
     viewbox.gate_color = _GATE_PEN
     plot_item = _make_fit_plot_item(viewbox=viewbox)
@@ -958,6 +976,18 @@ def _region_middle_panel(ctx, page) -> QWidget:
     plot_widget.setMinimumSize(240, 220)
     page._region_plot_widget = plot_widget
     page._region_viewbox = viewbox
+    # Delete / Backspace undo the last polygon anchor while drawing.  They
+    # are scoped to the plot and stay disabled otherwise, so text fields and
+    # pyqtgraph's Backspace zoom history keep their normal behaviour.
+    page._region_anchor_shortcuts = []
+    for key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+        shortcut = QShortcut(QKeySequence(key), plot_widget)
+        shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        shortcut.setEnabled(False)
+        shortcut.activated.connect(
+            lambda: _region_delete_last_anchor(page)
+        )
+        page._region_anchor_shortcuts.append(shortcut)
     plot_widget.scene().sigMouseClicked.connect(
         lambda event: _region_on_image_click(ctx, page, event)
     )
@@ -1177,6 +1207,9 @@ def _region_switch_file(ctx, page, path) -> None:
     if path not in page._region_files:
         path = page._region_files[0] if page._region_files else None
     previous = page._region_preview.get("file")
+    if page._region_move_mode and path != previous:
+        # The selected Sub-region belongs to the old file's Sample.
+        _region_stop_move(page)
     page._region_preview["file"] = path
     page._region_preview["file_name"] = (
         _region_file_name(ctx, path, page._region_task_id) if path else None
@@ -2006,9 +2039,12 @@ def _region_gate_mouse(page, pass_through: bool) -> None:
     """
     saved = getattr(page, "_region_gate_mouse_saved", None)
     if not pass_through:
-        for item, movable in saved or []:
+        for kind, item, value in saved or []:
             try:
-                item.translatable = movable
+                if kind == "movable":
+                    item.translatable = value
+                else:
+                    item.setVisible(value)
             except RuntimeError:
                 pass  # the ROI was rebuilt while drawing
         page._region_gate_mouse_saved = []
@@ -2016,22 +2052,238 @@ def _region_gate_mouse(page, pass_through: bool) -> None:
     if saved is None:
         saved = []
         page._region_gate_mouse_saved = saved
-    known = {id(item) for item, _movable in saved}
+    known = {id(item) for _kind, item, _value in saved}
     for roi in list((page._region_gate_rois or {}).values()):
-        items = [roi]
+        items = [(roi, "movable", roi.translatable)]
         try:
-            items += list(getattr(roi, "segments", None) or [])
+            items += [
+                (segment, "movable", segment.translatable)
+                for segment in getattr(roi, "segments", None) or []
+            ]
         except (AttributeError, RuntimeError):
             pass
-        for item in items:
+        try:
+            # A handle accepts drags even when its ROI is not movable, so it
+            # must be hidden while a drawing or move drag owns the mouse.
+            items += [
+                (handle, "visible", handle.isVisible())
+                for handle in roi.getHandles()
+            ]
+        except (AttributeError, RuntimeError):
+            pass
+        for item, kind, value in items:
             if id(item) in known:
                 continue
             try:
-                saved.append((item, item.translatable))
-                item.translatable = False
+                if kind == "movable":
+                    item.translatable = False
+                else:
+                    item.setVisible(False)
             except (AttributeError, RuntimeError):
                 continue
+            saved.append((kind, item, value))
             known.add(id(item))
+
+
+def _region_anchor_keys(page, enabled: bool) -> None:
+    """Let Delete / Backspace undo the last anchor while drawing."""
+    for shortcut in getattr(page, "_region_anchor_shortcuts", []) or []:
+        shortcut.setEnabled(bool(enabled))
+
+
+def _region_delete_last_anchor(page) -> None:
+    viewbox = getattr(page, "_region_viewbox", None)
+    if viewbox is not None:
+        viewbox.remove_last_polygon_point()
+
+
+def _region_stop_move(page) -> None:
+    """Leave the Region move tool (safe to call at any time)."""
+    page._region_move_mode = False
+    page._region_move_drag = None
+    button = getattr(page, "_region_move_btn", None)
+    if button is not None:
+        button.setChecked(False)
+    viewbox = getattr(page, "_region_viewbox", None)
+    if viewbox is not None:
+        try:
+            viewbox.set_move_tool(False)
+        except (AttributeError, RuntimeError):
+            pass
+    _region_gate_mouse(page, False)
+    plot_widget = getattr(page, "_region_plot_widget", None)
+    if plot_widget is not None:
+        try:
+            plot_widget.viewport().unsetCursor()
+        except RuntimeError:
+            pass
+
+
+def _region_sub_is_shown(region, sample_path, sub) -> bool:
+    """True when the Region, its Sample and the Sub-region are all shown."""
+    sample = (region.get("samples") or {}).get(sample_path) or {}
+    return bool(
+        region.get("visible", True)
+        and sample.get("visible", True)
+        and sub.get("visible", True)
+    )
+
+
+def _region_move_target(page):
+    """The selected Sub-region to move, when it is visible on this file."""
+    path = page._region_preview.get("file")
+    region = _region_selected_region(page)
+    sub_id = page._region_selected_sub_id
+    sample = page._region_selected_sample
+    if region is None or not sub_id or not path or not sample:
+        return None, None, None
+    if str(sample) != str(path):
+        return None, None, None
+    sub = _region_sub_by_id(region, sample, sub_id)
+    if sub is None or not _region_sub_is_shown(region, sample, sub):
+        return None, None, None
+    return region, sub, sample
+
+
+def _region_move_check(ctx, page) -> bool:
+    """Validate the Region move target, with the same prompts as Region out."""
+    region = _region_selected_region(page)
+    sub_id = page._region_selected_sub_id
+    sample = page._region_selected_sample
+    path = page._region_preview.get("file")
+    if region is None or not sub_id:
+        QMessageBox.information(
+            ctx.host, "Region move",
+            "Select a Sub-region in the Region tree first.",
+        )
+        return False
+    if not path or not sample or str(sample) != str(path):
+        QMessageBox.information(
+            ctx.host, "Region move",
+            "Switch the plot to this Sub-region's Sample first.",
+        )
+        return False
+    sub = _region_sub_by_id(region, sample, sub_id)
+    if sub is None:
+        QMessageBox.information(
+            ctx.host, "Region move",
+            "Select a Sub-region in the Region tree first.",
+        )
+        return False
+    if not _region_sub_is_shown(region, sample, sub):
+        QMessageBox.information(
+            ctx.host, "Region move",
+            "This Sub-region is hidden. Turn on Show in the Region tree "
+            "to edit it.",
+        )
+        return False
+    return True
+
+
+def _region_toggle_move(ctx, page) -> None:
+    if page._region_locked:
+        return
+    if page._region_move_mode:
+        _region_stop_move(page)
+        _region_set_status(page, "")
+        return
+    if not _region_move_check(ctx, page):
+        page._region_move_btn.setChecked(False)
+        return
+    # Leave any drawing tool first (and restore the gate ROIs).
+    _region_cancel_drawing(ctx, page)
+    page._region_move_mode = True
+    page._region_move_btn.setChecked(True)
+    page._region_viewbox.set_move_tool(True)
+    _region_gate_mouse(page, True)
+    page._region_plot_widget.viewport().setCursor(
+        Qt.CursorShape.CrossCursor
+    )
+    _region_set_status(
+        page,
+        "Drag the selected Sub-region with the mouse; click Region move "
+        "again to stop.",
+    )
+
+
+def _region_translate_ring(page, ring, dx, dy) -> list:
+    """Shift one ring by a view-space delta, keeping its drawn shape."""
+    arr = np.asarray(ring, dtype="float64")
+    if arr.ndim != 2 or arr.shape[1] != 2:
+        return [list(point) for point in ring]
+    x_cfg, y_cfg = _region_axis_configs(page)
+    xs = _region_forward(arr[:, 0], x_cfg) + float(dx)
+    ys = _region_forward(arr[:, 1], y_cfg) + float(dy)
+    return [
+        [float(x), float(y)]
+        for x, y in zip(
+            _region_inverse_array(xs, x_cfg),
+            _region_inverse_array(ys, y_cfg),
+        )
+    ]
+
+
+def _region_move_drag(ctx, page, ev) -> None:
+    """Drag the selected Sub-region while the Region move tool is active."""
+    if not page._region_move_mode:
+        return
+    viewbox = page._region_viewbox
+    if ev.isStart():
+        region, sub, sample = _region_move_target(page)
+        if sub is None:
+            page._region_move_drag = None
+            return
+        item = page._region_overlay_items_by_sub.get(
+            (str(region.get("id")), str(sub.get("id")))
+        )
+        if item is None:
+            # Not drawn (e.g. the preview is still loading): do not edit what
+            # the user cannot see.
+            page._region_move_drag = None
+            return
+        page._region_move_drag = {
+            "region": str(region.get("id")),
+            "sample": str(sample),
+            "sub": sub,
+            "inside": copy.deepcopy(sub.get("in") or []),
+            "outside": copy.deepcopy(sub.get("out") or []),
+            "start": viewbox.mapSceneToView(ev.buttonDownScenePos()),
+            "item": item,
+        }
+        return
+    drag = page._region_move_drag
+    if drag is None:
+        return
+    point = viewbox.mapSceneToView(ev.scenePos())
+    dx = float(point.x() - drag["start"].x())
+    dy = float(point.y() - drag["start"].y())
+    # Move the one overlay item live: the user sees the Sub-region follow the
+    # cursor without touching the model or re-rendering the plot.
+    item = drag.get("item")
+    if item is not None:
+        try:
+            item.setPos(dx, dy)
+        except RuntimeError:
+            drag["item"] = None
+    if not ev.isFinish():
+        return
+    page._region_move_drag = None
+    if abs(dx) < 1e-12 and abs(dy) < 1e-12:
+        return
+    sub = drag["sub"]
+    sub["in"] = [
+        _region_translate_ring(page, ring, dx, dy)
+        for ring in drag["inside"]
+    ]
+    sub["out"] = [
+        _region_translate_ring(page, ring, dx, dy)
+        for ring in drag["outside"]
+    ]
+    sub["kind"] = "region"
+    # Only mark the module modified: saving stays a user action, so a long
+    # drag session on a large project never blocks on disk writes.
+    _region_mark_dirty(ctx, page)
+    _region_render_overlays(ctx, page)
 
 
 def _region_clear_region_tool(page) -> None:
@@ -2045,11 +2297,13 @@ def _region_set_gate_tool(ctx, page, key) -> None:
     if getattr(page, "_region_edit_boundary", None):
         page._region_edit_boundary = None
         _region_clear_edit_rois(page)
+    _region_stop_move(page)
     _region_clear_region_tool(page)
     active = page._region_gate_tool == key
     page._region_gate_tool = None if active else key
     page._region_viewbox.set_gate_tool(page._region_gate_tool)
     _region_gate_mouse(page, bool(page._region_gate_tool))
+    _region_anchor_keys(page, page._region_gate_tool == "polygon")
     for name, button in page._region_tool_buttons.items():
         button.setChecked(name == page._region_gate_tool)
     if page._region_gate_tool:
@@ -2061,6 +2315,8 @@ def _region_cancel_drawing(ctx, page) -> None:
     _region_clear_region_tool(page)
     page._region_viewbox.set_gate_tool(None)
     _region_gate_mouse(page, False)
+    _region_anchor_keys(page, False)
+    _region_stop_move(page)
     for button in page._region_tool_buttons.values():
         button.setChecked(False)
     if getattr(page, "_region_edit_boundary", None):
@@ -2097,6 +2353,13 @@ def _region_region_tool_target(ctx, page, key):
             QMessageBox.information(
                 ctx.host, "Region out",
                 "Select a Sub-region in the Region tree first.",
+            )
+            return None
+        if not sub.get("visible", True):
+            QMessageBox.information(
+                ctx.host, "Region out",
+                "This Sub-region is hidden. Turn on Show in the Region tree "
+                "to edit it.",
             )
             return None
         return {
@@ -2139,6 +2402,13 @@ def _region_region_tool_target(ctx, page, key):
             region, sample_path, page._region_selected_sub_id
         )
         if sub is not None:
+            if not sub.get("visible", True):
+                QMessageBox.information(
+                    ctx.host, "Region in",
+                    "This Sub-region is hidden. Turn on Show in the Region "
+                    "tree to edit it.",
+                )
+                return None
             return {
                 "region": str(region.get("id")),
                 "sample": sample_path,
@@ -2160,6 +2430,7 @@ def _region_region_tool_target(ctx, page, key):
 def _region_set_region_tool(ctx, page, key) -> None:
     if page._region_locked:
         return
+    _region_stop_move(page)
     if page._region_region_tool == key:
         _region_cancel_drawing(ctx, page)
         return
@@ -2175,8 +2446,9 @@ def _region_set_region_tool(ctx, page, key) -> None:
     page._region_region_target = target
     page._region_viewbox.set_gate_tool("polygon")
     # Anchors may sit on a detection gate: let the click through while
-    # drawing.
+    # drawing.  Delete / Backspace undo the last anchor.
     _region_gate_mouse(page, True)
+    _region_anchor_keys(page, True)
     for button in page._region_tool_buttons.values():
         button.setChecked(False)
     for name, button in page._region_region_buttons.items():
@@ -2189,15 +2461,134 @@ def _region_set_region_tool(ctx, page, key) -> None:
     )
 
 
-def _region_retessellate(inside, outside, polygon=None, add=True):
-    """Rebuild one Sub-region's in/out rings from a local boolean mask.
+def _region_ring_polygon(ring):
+    """One ring as a valid shapely Polygon, or None when unusable."""
+    from shapely.geometry import Polygon
 
-    Mirrors the image Region: the drawn polygon is combined with the
-    existing filled area (union for Region in, subtraction for Region out)
-    and the boundary is re-traced, so overlapping polygons never leave
-    even-odd holes and a cut always removes area.  Table coordinates have
-    no pixel grid, so the mask spans the rings plus the polygon and is
-    sampled at ``_RT_EDIT_GRID`` cells across its longer side.
+    coords = []
+    for point in ring or []:
+        try:
+            coords.append((float(point[0]), float(point[1])))
+        except (TypeError, ValueError, IndexError):
+            continue
+    if len(coords) < 3:
+        return None
+    try:
+        polygon = Polygon(coords)
+        if not polygon.is_valid:
+            polygon = polygon.buffer(0)
+        if polygon.is_empty:
+            return None
+        return polygon
+    except Exception:  # noqa: BLE001 - a malformed ring is skipped
+        return None
+
+
+def _region_rings_geometry(inside, outside):
+    """A Sub-region's even-odd rings as one shapely geometry.
+
+    XOR matches ``region_parts_mask``: a ring inside an odd number of other
+    rings is a hole, and an island inside a hole is filled again.
+    """
+    geometry = None
+    for ring in list(inside or []) + list(outside or []):
+        polygon = _region_ring_polygon(ring)
+        if polygon is None:
+            continue
+        geometry = (
+            polygon if geometry is None
+            else geometry.symmetric_difference(polygon)
+        )
+    if geometry is None or geometry.is_empty:
+        return None
+    return geometry
+
+
+def _region_geometry_rings(geometry):
+    """``(in_rings, out_rings)`` of a shapely geometry, even-odd safe.
+
+    Each polygon exterior becomes an ``in`` ring and its interiors become
+    ``out`` rings; islands are separate polygons, which the even-odd fill
+    already reads correctly.
+    """
+    polygons = []
+
+    def collect(part):
+        if part.geom_type == "Polygon":
+            polygons.append(part)
+        elif hasattr(part, "geoms"):
+            for child in part.geoms:
+                collect(child)
+
+    collect(geometry)
+
+    def ring_points(ring):
+        coords = [[float(x), float(y)] for x, y in ring.coords]
+        if len(coords) > 1 and coords[0] == coords[-1]:
+            coords.pop()
+        return coords if len(coords) >= 3 else None
+
+    inside = []
+    outside = []
+    for polygon in polygons:
+        exterior = ring_points(polygon.exterior)
+        if exterior is not None:
+            inside.append(exterior)
+        for interior in polygon.interiors:
+            hole = ring_points(interior)
+            if hole is not None:
+                outside.append(hole)
+    return inside, outside
+
+
+def _region_retessellate(inside, outside, polygon=None, add=True):
+    """Combine a drawn polygon with a Sub-region's even-odd rings.
+
+    Region in unions the polygon into the filled area and Region out
+    subtracts it.  The boolean runs on the exact data coordinates with
+    shapely, so every boundary the edit does not touch keeps its vertices;
+    the old raster round-trip re-quantised the whole ring on a 512-cell
+    grid, which visibly shifted an unchanged Sub-region.
+    """
+    try:
+        import shapely  # noqa: F401 - availability check
+    except Exception:  # noqa: BLE001 - keep editing usable without shapely
+        return _region_retessellate_raster(inside, outside, polygon, add)
+    try:
+        current = _region_rings_geometry(inside, outside)
+        drawn = _region_ring_polygon(polygon) if polygon else None
+        if drawn is None:
+            # An unusable drawn polygon changes nothing (Region out must not
+            # read this as "the whole Sub-region was cut away").
+            if current is None:
+                return None
+            result = current
+        elif add:
+            result = drawn if current is None else current.union(drawn)
+        else:
+            if current is None:
+                return None
+            result = current.difference(drawn)
+        if result.is_empty:
+            return None
+        result_inside, result_outside = _region_geometry_rings(result)
+        if not result_inside:
+            return None
+        return {
+            "kind": "region",
+            "in": result_inside,
+            "out": result_outside,
+        }
+    except Exception:  # noqa: BLE001 - never break an edit on a bad ring
+        return None
+
+
+def _region_retessellate_raster(inside, outside, polygon=None, add=True):
+    """Fallback for environments without shapely: mask round-trip.
+
+    Table coordinates have no pixel grid, so this quantises the existing
+    boundary to an ``_RT_EDIT_GRID`` cell grid; it is only used when the
+    exact shapely path is unavailable.
     """
     points = [
         list(point)
@@ -3992,6 +4383,7 @@ def _region_clear_overlays(page) -> None:
         except Exception:  # noqa: BLE001
             pass
     page._region_overlay_items = []
+    page._region_overlay_items_by_sub = {}
     _region_clear_edit_rois(page)
 
 
@@ -4029,7 +4421,10 @@ def _region_on_image_click(ctx, page, event) -> None:
     """Select the Sub-region under a left click in the image."""
     if event.button() != Qt.MouseButton.LeftButton:
         return
-    if page._region_gate_tool or page._region_region_tool:
+    if (
+        page._region_gate_tool or page._region_region_tool
+        or page._region_move_mode
+    ):
         return
     for roi in getattr(page, "_region_gate_rois", {}).values():
         try:
@@ -4160,6 +4555,9 @@ def _region_render_overlays(ctx, page) -> None:
             item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
             page._region_viewbox.addItem(item, ignoreBounds=True)
             page._region_overlay_items.append(item)
+            page._region_overlay_items_by_sub[
+                (str(region.get("id")), str(sub.get("id")))
+            ] = item
 
     sub = _region_editing_sub(page, path)
     if sub is not None:

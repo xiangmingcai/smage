@@ -113,11 +113,23 @@ this module and are never visible downstream.
 - **Region in** unions a filled polygon into the selected Region (or creates a
   new Sub-region). **Region out** subtracts the drawn polygon from the
   selected Sub-region; an out that removes all of it deletes the Sub-region.
+- **Region move** drags the selected Sub-region: click the button (the plot
+  cursor becomes a crosshair), drag the Sub-region, and click the button
+  again to stop. Each drag is applied in memory immediately, so it can be
+  repeated before stopping; nothing is written to disk until the module is
+  saved, which keeps the tool responsive in projects with many files.
+- While a polygon is being drawn, **Delete** or **Backspace** removes the
+  anchor added last; press it repeatedly to undo several. This works for
+  Region in / Region out (including Add Sub-region) and for the
+  detection-gate Polygon tool.
+- A Sub-region must be visible (**Show** ticked in the Region tree) before
+  it can be moved or edited with Region in / Region out.
 - As in the image Region, every edit combines the polygon with the existing
-  area (union for in, subtraction for out) and then re-traces the boundary.
-  Overlapping or nested polygons therefore never leave even-odd holes, and a
-  cut always removes area. Table coordinates have no pixel grid of their own,
-  so the local mask is sampled at 512 cells across the longer side.
+  area (union for in, subtraction for out). Overlapping or nested polygons
+  therefore never leave even-odd holes, and a cut always removes area.
+  Table coordinates have no pixel grid, so the boolean runs exactly on the
+  data coordinates (shapely): a boundary the edit does not touch keeps its
+  vertices instead of being re-quantised.
 - A Sub-region is still the even-odd fill of its `in` and `out` rings, so an
   island inside a hole needs no extra bookkeeping. **Edit boundary** anchors
   are not available; use the Region in / Region out tools instead.

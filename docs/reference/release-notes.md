@@ -3,6 +3,22 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.9.4 — 2026-12-05
+
+- **Region (table)** has a **Region move** tool: drag the selected
+  Sub-region (the cursor becomes a crosshair), repeat, and click again to
+  stop. Moves are kept in memory; the module is written only when you save.
+- While drawing a polygon, **Delete** / **Backspace** undo the last anchor;
+  press repeatedly to remove several. Works for Region in / out,
+  Add Sub-region and the detection-gate Polygon tool.
+- Region in / out now combine polygons with the Sub-region exactly (shapely),
+  so an unchanged boundary no longer shifts after an edit and a far-away
+  polygon never distorts it.
+- Hidden Sub-regions cannot be moved or edited until they are shown; gate
+  ROIs and handles no longer intercept anchors or move drags.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.9.3 — 2026-12-04
 
 - **Region (table)**: polygon anchors can be placed on a plotted point

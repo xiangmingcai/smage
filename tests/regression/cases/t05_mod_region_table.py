@@ -888,6 +888,137 @@ def region_in_out_booleans() -> None:
 
 
 @harness.case(
+    "mod.region_table.region_edit_exact", "L4", "region_table",
+    tags=("fast",),
+)
+def region_edits_are_exact() -> None:
+    """Region in/out never move the boundary they do not touch.
+
+    The old raster round-trip re-quantised the whole ring on a 512-cell
+    grid derived from the combined bounding box, so an unchanged Sub-region
+    visibly shifted (and a far-away polygon coarsened it further).
+    """
+    from PySide6.QtCore import QPointF
+    from shapely.geometry import Polygon
+
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_edit_exact")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        region = (page._region_store.get("regions") or [])[0]
+        path = next(iter(region.get("samples") or {}))
+        sub = region["samples"][path]["sub_regions"][0]
+
+        def geometry():
+            # Even-odd set of the stored rings, built independently of the
+            # page helper under test.
+            result = None
+            for ring in list(sub.get("in") or []) + list(sub.get("out") or []):
+                polygon = Polygon([tuple(point) for point in ring])
+                result = (
+                    polygon if result is None
+                    else result.symmetric_difference(polygon)
+                )
+            return result
+
+        class _FakeRoi:
+            def __init__(self, polygon):
+                self._polygon = polygon
+
+            def pos(self):
+                return QPointF(0.0, 0.0)
+
+            def getState(self):
+                return {
+                    "points": [
+                        QPointF(float(x), float(y))
+                        for x, y in self._polygon
+                    ]
+                }
+
+        def edit(key, polygon):
+            page._region_region_target = {
+                "region": region.get("id"), "sample": path,
+                "sub": sub.get("id"), "key": key,
+            }
+            page._region_region_tool = key
+            rt._region_on_region_shape(ctx, page, key, _FakeRoi(polygon))
+
+        base = geometry()
+        base_area = base.area
+        base_bounds = base.bounds
+        base_vertices = {
+            (float(x), float(y))
+            for ring in sub.get("in") or []
+            for x, y in ring
+        }
+
+        # A Region in far from the Sub-region must not move it: the old
+        # raster grid would have covered the whole span at a coarse cell.
+        edit("region_in", [
+            [1000.0, 1000.0], [1010.0, 1000.0],
+            [1010.0, 1010.0], [1000.0, 1010.0],
+        ])
+        after = geometry()
+        harness.check(
+            base.difference(after).area <= 1e-9 * max(1.0, base_area),
+            "the existing area is preserved by a distant Region in: "
+            f"{base.difference(after).area}",
+        )
+        minx, miny, maxx, maxy = after.bounds
+        harness.check(
+            minx <= base_bounds[0] + 1e-9
+            and miny <= base_bounds[1] + 1e-9
+            and maxx >= base_bounds[2] - 1e-9
+            and maxy >= base_bounds[3] - 1e-9,
+            f"the old bounding box is still covered: {after.bounds}",
+        )
+        after_vertices = {
+            (float(x), float(y))
+            for ring in sub.get("in") or []
+            for x, y in ring
+        }
+        harness.check(
+            base_vertices <= after_vertices,
+            "the untouched boundary kept every vertex",
+        )
+
+        # A cut inside the Sub-region removes exactly the overlap and leaves
+        # the outside boundary in place.
+        before = geometry()
+        cut = [[28.0, 68.0], [32.0, 68.0], [32.0, 72.0], [28.0, 72.0]]
+        cut_polygon = Polygon([tuple(point) for point in cut])
+        removed = before.intersection(cut_polygon).area
+        harness.check(removed > 0, "the cut overlaps the Sub-region")
+        edit("region_out", cut)
+        after = geometry()
+        harness.check(
+            abs(after.area - (before.area - removed))
+            <= 1e-9 * max(1.0, before.area),
+            "Region out removes exactly the cutoff: "
+            f"{after.area} vs {before.area - removed}",
+        )
+        harness.check(
+            after.intersection(cut_polygon).area <= 1e-9 * max(1.0, cut_polygon.area),
+            "the cut area is gone",
+        )
+        kept = {
+            (float(x), float(y))
+            for ring in sub.get("in") or []
+            for x, y in ring
+        }
+        harness.check(
+            base_vertices <= kept,
+            "the cut left the outside boundary's vertices alone",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
     "mod.region_table.collapsed_expander", "L4", "region_table",
     tags=("fast",),
 )
@@ -1456,6 +1587,270 @@ def draw_over_points() -> None:
         harness.check(
             gate_roi.translatable,
             "the gate ROI is editable again after drawing",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.region_move", "L4", "region_table", tags=("fast",)
+)
+def region_move_tool() -> None:
+    """Region move drags the selected Sub-region without saving."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtWidgets import QMessageBox
+
+    window, _project, page, ctx, _parquet, rt = _grid_case("rt_region_move")
+    try:
+        rt._region_start_detect(ctx, page)
+        harness.wait_for(
+            lambda: page._region_detect_state is None, timeout=60,
+            message="detection to finish",
+        )
+        region = page._region_store["regions"][0]
+        path = next(iter(region.get("samples") or {}))
+        sub = region["samples"][path]["sub_regions"][0]
+        page._region_selected_region_id = region["id"]
+        page._region_selected_sample = path
+        page._region_selected_sub_id = sub["id"]
+
+        # A detection gate covering the plot: its ROI must not take the drag.
+        page._region_store["gates"] = [{
+            "id": "det", "name": "Detect", "type": "rect",
+            "pos": [0.0, 0.0], "size": [100.0, 100.0], "parent": None,
+        }]
+        rt._region_sync_gate_rois(ctx, page)
+        gate_roi = page._region_gate_rois["det"]
+
+        button = page._region_move_btn
+        harness.eq(button.text(), "Region move")
+        button.click()
+        harness.pump(100)
+        harness.check(page._region_move_mode)
+        harness.check(button.isChecked())
+        harness.check(
+            not gate_roi.translatable,
+            "gate ROIs let the move drag through",
+        )
+        harness.eq(
+            page._region_plot_widget.viewport().cursor().shape(),
+            Qt.CursorShape.CrossCursor,
+        )
+
+        old = [[float(x), float(y)] for x, y in sub["in"][0]]
+        save_calls = []
+        original_save = rt._region_save_now
+        rt._region_save_now = lambda *a, **k: save_calls.append(1)
+
+        class _Drag:
+            def __init__(self, down, cur, start=False, finish=False):
+                self._down = down
+                self._cur = cur
+                self._start = start
+                self._finish = finish
+
+            def button(self):
+                return Qt.MouseButton.LeftButton
+
+            def isStart(self):
+                return self._start
+
+            def isFinish(self):
+                return self._finish
+
+            def buttonDownScenePos(self):
+                return self._down
+
+            def scenePos(self):
+                return self._cur
+
+            def accept(self):
+                pass
+
+        viewbox = page._region_viewbox
+        harness.check(viewbox._move_tool)
+        harness.check(callable(viewbox._on_move_drag))
+
+        def scene(point):
+            return viewbox.mapViewToScene(QPointF(*point))
+
+        def drag(start, end):
+            # Route through the ViewBox, as a real drag does.
+            viewbox.mouseDragEvent(
+                _Drag(scene(start), scene(start), start=True)
+            )
+            viewbox.mouseDragEvent(_Drag(scene(start), scene(end)))
+            viewbox.mouseDragEvent(
+                _Drag(scene(start), scene(end), finish=True)
+            )
+            harness.pump(100)
+
+        try:
+            drag((30.0, 70.0), (35.0, 72.0))
+            moved = [[float(x), float(y)] for x, y in sub["in"][0]]
+            harness.check(
+                np.allclose(
+                    moved, [[x + 5.0, y + 2.0] for x, y in old], atol=1e-6
+                ),
+                "the first drag moves the Sub-region by the view delta",
+            )
+
+            drag((35.0, 72.0), (39.0, 75.0))
+            moved = [[float(x), float(y)] for x, y in sub["in"][0]]
+            harness.check(
+                np.allclose(
+                    moved, [[x + 9.0, y + 5.0] for x, y in old], atol=1e-6
+                ),
+                "a second drag accumulates without leaving the mode",
+            )
+            harness.check(page._region_dirty)
+            harness.eq(save_calls, [], "dragging never saves on its own")
+        finally:
+            rt._region_save_now = original_save
+
+        button.click()
+        harness.pump(100)
+        harness.check(not page._region_move_mode)
+        harness.check(not button.isChecked())
+        harness.check(
+            gate_roi.translatable, "gate ROIs are editable again"
+        )
+        harness.eq(
+            page._region_plot_widget.viewport().cursor().shape(),
+            Qt.CursorShape.ArrowCursor,
+        )
+
+        # A hidden Sub-region cannot be moved or edited, matching Region in /
+        # Region out.
+        sub["visible"] = False
+        with harness.patch_dialogs(
+            rt, information=QMessageBox.StandardButton.Ok
+        ):
+            button.click()
+            harness.pump(50)
+            harness.check(
+                not page._region_move_mode,
+                "a hidden Sub-region cannot be moved",
+            )
+            harness.check(not button.isChecked())
+            rt._region_set_region_tool(ctx, page, "region_in")
+            harness.check(
+                page._region_region_tool is None,
+                "Region in refuses a hidden Sub-region",
+            )
+            rt._region_set_region_tool(ctx, page, "region_out")
+            harness.check(
+                page._region_region_tool is None,
+                "Region out refuses a hidden Sub-region",
+            )
+        sub["visible"] = True
+        with harness.patch_dialogs(rt):
+            rt._region_set_region_tool(ctx, page, "region_in")
+        harness.eq(
+            page._region_region_tool, "region_in",
+            "showing the Sub-region enables Region in again",
+        )
+        rt._region_cancel_drawing(ctx, page)
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.anchor_delete", "L4", "region_table", tags=("fast",)
+)
+def anchor_delete_keys() -> None:
+    """Delete / Backspace undo the last anchor while drawing a polygon."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtTest import QTest
+
+    window, _project, page, ctx, _first, _second, rt = _plot_case(
+        "rt_anchor_delete"
+    )
+    try:
+        viewbox = page._region_viewbox
+        plot_widget = page._region_plot_widget
+        rt._region_add_region(ctx, page)
+        rt._region_set_region_tool(ctx, page, "region_in")
+        harness.eq(page._region_region_tool, "region_in")
+        harness.check(
+            all(
+                shortcut.isEnabled()
+                for shortcut in page._region_anchor_shortcuts
+            ),
+            "the anchor keys are enabled while drawing",
+        )
+
+        class _Click:
+            def __init__(self, x, y):
+                self._scene = viewbox.mapViewToScene(
+                    QPointF(float(x), float(y))
+                )
+
+            def button(self):
+                return Qt.MouseButton.LeftButton
+
+            def scenePos(self):
+                return self._scene
+
+            def accept(self):
+                pass
+
+        for x, y in ((10.0, 20.0), (12.0, 20.0), (12.0, 24.0)):
+            viewbox.mouseClickEvent(_Click(x, y))
+        harness.eq(len(viewbox._polygon_pts), 3)
+
+        plot_widget.setFocus()
+        harness.pump(50)
+        QTest.keyClick(plot_widget, Qt.Key.Key_Delete)
+        harness.pump(50)
+        harness.eq(
+            len(viewbox._polygon_pts), 2,
+            "Delete removes the anchor added last",
+        )
+        QTest.keyClick(plot_widget, Qt.Key.Key_Backspace)
+        harness.pump(50)
+        harness.eq(
+            len(viewbox._polygon_pts), 1,
+            "Backspace removes the anchor added last",
+        )
+
+        # Repeated presses keep removing down to zero, then do nothing.
+        QTest.keyClick(plot_widget, Qt.Key.Key_Delete)
+        harness.pump(50)
+        harness.eq(len(viewbox._polygon_pts), 0)
+        QTest.keyClick(plot_widget, Qt.Key.Key_Delete)
+        QTest.keyClick(plot_widget, Qt.Key.Key_Backspace)
+        harness.pump(50)
+        harness.eq(len(viewbox._polygon_pts), 0)
+
+        # A new click starts the polygon again.
+        viewbox.mouseClickEvent(_Click(10.0, 20.0))
+        harness.eq(len(viewbox._polygon_pts), 1)
+
+        rt._region_cancel_drawing(ctx, page)
+        harness.check(
+            not any(
+                shortcut.isEnabled()
+                for shortcut in page._region_anchor_shortcuts
+            ),
+            "the anchor keys are disabled after drawing ends",
+        )
+        harness.eq(viewbox._polygon_pts, [])
+
+        # The detection-gate polygon tool uses the same keys.
+        rt._region_set_gate_tool(ctx, page, "polygon")
+        harness.check(
+            all(
+                shortcut.isEnabled()
+                for shortcut in page._region_anchor_shortcuts
+            ),
+        )
+        rt._region_set_gate_tool(ctx, page, "polygon")
+        harness.check(
+            not any(
+                shortcut.isEnabled()
+                for shortcut in page._region_anchor_shortcuts
+            ),
         )
     finally:
         harness.close_window(window)

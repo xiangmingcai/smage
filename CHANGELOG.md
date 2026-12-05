@@ -4,6 +4,37 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.9.4] — 2026-12-05
+
+### Added
+
+- **Region (table)**: **Region move** drags the selected Sub-region. Click
+  the button (the plot cursor becomes a crosshair), drag as many times as
+  needed, and click it again to stop. The drag is applied live in memory and
+  nothing is saved until the module is saved, so it stays smooth in large
+  projects.
+- While a polygon is being drawn, **Delete** or **Backspace** removes the
+  anchor added last (repeatably), for **Region in**, **Region out**,
+  **Add Sub-region** and the detection-gate **Polygon** tool.
+
+### Changed
+
+- **Region (table)**: **Region in** / **Region out** combine polygons with
+  the Sub-region exactly in data coordinates (shapely) instead of
+  re-tracing a 512-cell mask, so an unchanged boundary keeps every vertex
+  and no longer shifts slightly after an edit. A drawn polygon far from the
+  Sub-region no longer coarsens or distorts it.
+- Hidden Sub-regions (**Show** off) can no longer be moved or edited with
+  Region in / Region out; show them first. The same applies when the parent
+  Region or Sample is hidden for Region move.
+- Gate ROIs and their handles step aside while a drawing or move drag owns
+  the mouse, so anchors and drags are never swallowed by a gate.
+
+### Fixed
+
+- **Region (table)**: a hidden Sub-region no longer receives an invisible
+  edit or move.
+
 ## [0.9.3] — 2026-12-04
 
 ### Fixed
