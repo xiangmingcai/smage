@@ -4,6 +4,24 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.9.6] — 2026-12-06
+
+### Added
+
+- **Region (table)**: while drawing a polygon, **Space** adds an anchor at
+  the cursor, in addition to a left click. Delete / Backspace still undo
+  the last anchor. It works for **Region in**, **Region out**,
+  **Add Sub-region** and the detection-gate **Polygon** tool, and Space
+  never pans or drags the plot.
+
+### Fixed
+
+- Opening a module no longer leaves the toolbar's **Close** (or **Save**)
+  button with the keyboard focus: pressing Space right after opening could
+  close the module. The focus now stays on the tab bar when a module tab
+  becomes current from the Workflow tab; deliberately focusing a toolbar
+  button still lets Space activate it. This affected every module type.
+
 ## [0.9.5] — 2026-12-06
 
 ### Changed

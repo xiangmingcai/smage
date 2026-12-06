@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QTimer, Qt
 from PySide6.QtGui import QEnterEvent, QWheelEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -85,6 +86,59 @@ def tabs_focus() -> None:
         window._reset_module_tabs()
         harness.pump(80)
         harness.eq(window.tabs.count(), 1, "reset keeps only the Workflow tab")
+    finally:
+        _close(window)
+
+
+@harness.case("shell.tabs.space_focus", "L5", "shell", tags=("fast",))
+def tab_switch_does_not_arm_buttons() -> None:
+    """Opening a module never leaves Save/Close armed for the Space key."""
+    from PySide6.QtWidgets import QPushButton, QTreeWidget
+
+    tasks = [
+        harness.task_def(
+            "region_table", task_id="rt-1", name="Region (table)"
+        ),
+        harness.task_def("dimred", task_id="dr-1", name="Dimred"),
+    ]
+    window, _project = _open("shell_tab_focus", tasks)
+    try:
+        app = QApplication.instance()
+        tree = next(
+            widget for widget in window.findChildren(QTreeWidget)
+            if widget.isVisible()
+        )
+
+        def open_and_check(task_id, task_type, name):
+            tree.setFocus()
+            harness.pump(50)
+            window._open_module(task_id, task_type, name)
+            harness.pump(300)
+            focus = app.focusWidget()
+            harness.check(
+                focus is not None, f"{task_type}: a widget has focus"
+            )
+            harness.check(
+                not isinstance(focus, QPushButton),
+                f"{task_type}: opening does not focus a toolbar button "
+                f"({type(focus).__name__})",
+            )
+            before = window.tabs.count()
+            QTest.keyClick(focus, Qt.Key.Key_Space)
+            harness.pump(150)
+            harness.eq(
+                window.tabs.count(), before,
+                f"{task_type}: Space does not close the module",
+            )
+
+        # Region (table) used to focus Close (Save disabled until dirty).
+        open_and_check("rt-1", "region_table", "Region (table)")
+        # The branch that focuses an already-open module.
+        window.tabs.setCurrentIndex(0)
+        harness.pump(80)
+        open_and_check("rt-1", "region_table", "Region (table)")
+        # Dimred used to focus an enabled Save button.
+        open_and_check("dr-1", "dimred", "Dimred")
     finally:
         _close(window)
 

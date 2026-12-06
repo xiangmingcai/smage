@@ -2087,5 +2087,112 @@ def drawing_close_click_does_not_select() -> None:
         harness.close_window(window)
 
 
+@harness.case(
+    "mod.region_table.space_anchor", "L4", "region_table", tags=("fast",)
+)
+def space_adds_anchor() -> None:
+    """Space adds an anchor at the cursor without panning or pressing buttons."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtTest import QTest
+
+    window, _project, page, ctx, _first, _second, rt = _plot_case(
+        "rt_space_anchor"
+    )
+    try:
+        viewbox = page._region_viewbox
+        plot_widget = page._region_plot_widget
+        space = page._region_anchor_shortcuts[-1]
+        harness.eq(space.key(), Qt.Key.Key_Space)
+        harness.check(
+            not space.isEnabled(), "Space is disabled outside drawing"
+        )
+
+        rt._region_add_region(ctx, page)
+        rt._region_set_region_tool(ctx, page, "region_in")
+        harness.check(space.isEnabled(), "Space is enabled while drawing")
+
+        def move(x, y):
+            scene_pos = viewbox.mapViewToScene(QPointF(float(x), float(y)))
+            QTest.mouseMove(
+                plot_widget.viewport(),
+                plot_widget.mapFromScene(scene_pos),
+            )
+            harness.pump(50)
+
+        before_range = viewbox.viewRange()
+        move(10.0, 20.0)
+        harness.check(viewbox._polygon_hover is not None)
+
+        plot_widget.setFocus()
+        harness.pump(50)
+        QTest.keyClick(plot_widget, Qt.Key.Key_Space)
+        harness.pump(50)
+        harness.eq(
+            len(viewbox._polygon_pts), 1,
+            "Space places an anchor at the cursor",
+        )
+        # Pressing Space again without moving must not duplicate the point.
+        QTest.keyClick(plot_widget, Qt.Key.Key_Space)
+        harness.pump(50)
+        harness.eq(len(viewbox._polygon_pts), 1)
+
+        move(14.0, 20.0)
+        QTest.keyClick(plot_widget, Qt.Key.Key_Space)
+        harness.pump(50)
+        harness.eq(len(viewbox._polygon_pts), 2)
+
+        # The focus is usually on the Region in button after starting:
+        # Space must still add an anchor there, not toggle the button.
+        button = page._region_region_buttons["region_in"]
+        button.setFocus()
+        move(14.0, 24.0)
+        QTest.keyClick(button, Qt.Key.Key_Space)
+        harness.pump(50)
+        harness.eq(
+            len(viewbox._polygon_pts), 3,
+            "Space works while the Region in button has focus",
+        )
+        harness.eq(
+            page._region_region_tool, "region_in",
+            "Space did not press the focused button",
+        )
+
+        after_range = viewbox.viewRange()
+        harness.check(
+            all(
+                abs(before_range[axis][edge] - after_range[axis][edge]) < 1e-9
+                for axis in (0, 1) for edge in (0, 1)
+            ),
+            "Space never pans or zooms the plot",
+        )
+
+        # Space anchors can be undone with Delete / Backspace.
+        plot_widget.setFocus()
+        QTest.keyClick(plot_widget, Qt.Key.Key_Delete)
+        harness.pump(50)
+        harness.eq(len(viewbox._polygon_pts), 2)
+
+        rt._region_cancel_drawing(ctx, page)
+        harness.check(
+            not space.isEnabled(),
+            "Space is disabled again after drawing ends",
+        )
+
+        # The detection-gate Polygon tool supports the same key.
+        rt._region_set_gate_tool(ctx, page, "polygon")
+        harness.check(space.isEnabled())
+        move(30.0, 40.0)
+        plot_widget.setFocus()
+        QTest.keyClick(plot_widget, Qt.Key.Key_Space)
+        harness.pump(50)
+        harness.eq(
+            len(viewbox._polygon_pts), 1,
+            "the gate polygon tool places anchors with Space",
+        )
+        rt._region_cancel_drawing(ctx, page)
+    finally:
+        harness.close_window(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

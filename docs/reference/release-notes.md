@@ -3,6 +3,18 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.9.6 — 2026-12-06
+
+- **Region (table)**: **Space** adds a polygon anchor at the cursor while
+  drawing (Region in / out, Add Sub-region and the detection-gate Polygon
+  tool). It never pans or drags the plot; Delete / Backspace still undo.
+- Opening a module no longer puts the keyboard focus on the toolbar's
+  **Close** (or **Save**) button, so pressing Space right after opening
+  cannot close the module. Deliberately focusing those buttons still works
+  as before.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.9.5 — 2026-12-06
 
 - **Region (table)** stays responsive with hundreds of Regions: selecting a

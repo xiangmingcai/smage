@@ -655,6 +655,20 @@ class ModuleHostMixin:
         elif task_type == "export":
             _export_page._export_refresh(self._ctx, page)
 
+    def _focus_module_tabs(self) -> None:
+        """Move keyboard focus off the module toolbar after a tab switch.
+
+        Opening a module hides the Workflow tab, so Qt moves the focus from
+        the hidden workflow tree to the first enabled widget of the new page.
+        That is the toolbar's Save (when enabled) or Close button, and a
+        Space or Enter press would then save or close the module by accident.
+        The tab bar is a neutral focus target.
+        """
+        try:
+            self.tabs.tabBar().setFocus(Qt.FocusReason.OtherFocusReason)
+        except (AttributeError, RuntimeError):
+            pass
+
     def _open_module(self, task_id: str | None, task_type: str | None, name: str) -> None:
         """Open (or focus) the module tab for the given task (identified by id)."""
         import time as _time
@@ -665,7 +679,10 @@ class ModuleHostMixin:
         for index in range(1, self.tabs.count()):  # skip Workflow at index 0
             page = self.tabs.widget(index)
             if page.property("task_id") == task_id:
+                changed = self.tabs.currentIndex() != index
                 self.tabs.setCurrentIndex(index)
+                if changed:
+                    self._focus_module_tabs()
                 runlog.action("module.focus", id=str(task_id or ""))
                 return
 
@@ -780,6 +797,7 @@ class ModuleHostMixin:
                 index, _module_icon(task_type, _task_color(task_type))
             )
         self.tabs.setCurrentWidget(page)
+        self._focus_module_tabs()
         if task_id:
             self._module_register(task_id, task_type, page)
         runlog.info(

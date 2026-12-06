@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.9.5`; modules and
+> **Status:** early development. The current release is `0.9.6`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,16 +17,13 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.9.5
+## What's new in 0.9.6
 
-- **Region (table)** stays responsive with hundreds of Regions: selecting
-  a Sub-region no longer rebuilds the whole Region tree, overlays are
-  updated in place, and adding or editing a Region touches only the
-  affected rows.
-- Click hit-testing skips Sub-regions whose outline does not cover the
-  click.
-- The click that closes a polygon no longer selects and scrolls to the
-  Region underneath it.
+- **Region (table)**: while drawing a polygon, **Space** adds an anchor at
+  the cursor — for Region in / out, Add Sub-region and the detection-gate
+  Polygon tool. Delete / Backspace still undo; Space never pans the plot.
+- Opening a module no longer arms the toolbar's **Close** (or **Save**)
+  button, so pressing Space right after opening cannot close the module.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -70,7 +67,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.9.5 was released. Use a **Python 3.11** environment
+were current when Smage 0.9.6 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

@@ -379,6 +379,32 @@ class _GateViewBox(pg.ViewBox):
             self._on_empty_click()
         super().mouseClickEvent(ev)
 
+    def add_polygon_point_at_hover(self) -> bool:
+        """Add an anchor at the last hover position (Space key).
+
+        Returns False when the polygon tool is not active, the cursor has not
+        been over the plot, or the point would duplicate the last anchor
+        (a held key or a quick repeat).
+        """
+        if self._tool != "polygon" or self._polygon_hover is None:
+            return False
+        point = self._polygon_hover
+        if self._polygon_pts:
+            last = self._polygon_pts[-1]
+            try:
+                start = self.mapViewToDevice(pg.Point(last[0], last[1]))
+                now = self.mapViewToDevice(pg.Point(point[0], point[1]))
+                if (
+                    abs(start.x() - now.x()) <= 2.0
+                    and abs(start.y() - now.y()) <= 2.0
+                ):
+                    return False
+            except Exception:  # noqa: BLE001 - the view may be transient
+                pass
+        self._polygon_pts.append((point[0], point[1]))
+        self._update_polygon_preview(point)
+        return True
+
     def remove_last_polygon_point(self) -> bool:
         """Drop the most recent anchor of the polygon being drawn.
 
@@ -463,12 +489,16 @@ class _GateViewBox(pg.ViewBox):
     def hoverEvent(self, ev) -> None:
         try:
             if self._tool == "polygon":
-                mouse_pos = None
-                if not ev.isExit() and self._polygon_pts:
+                # Keep the hover position even before the first anchor: the
+                # Space key adds an anchor there.
+                if ev.isExit():
+                    self._polygon_hover = None
+                else:
                     p = self.mapSceneToView(ev.scenePos())
-                    mouse_pos = (p.x(), p.y())
-                self._polygon_hover = mouse_pos
-                self._update_polygon_preview(mouse_pos)
+                    self._polygon_hover = (p.x(), p.y())
+                self._update_polygon_preview(
+                    self._polygon_hover if self._polygon_pts else None
+                )
             elif self._tool == "range":
                 mouse_pos = None
                 if not ev.isExit() and self._range_x1 is not None:

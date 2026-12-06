@@ -122,6 +122,9 @@ this module and are never visible downstream.
   anchor added last; press it repeatedly to undo several. This works for
   Region in / Region out (including Add Sub-region) and for the
   detection-gate Polygon tool.
+- **Space** adds an anchor at the cursor instead of clicking. It only adds
+  the anchor: it never pans or drags the plot, and the polygon is still
+  closed by clicking its first anchor (or right-clicking).
 - A Sub-region must be visible (**Show** ticked in the Region tree) before
   it can be moved or edited with Region in / Region out.
 - As in the image Region, every edit combines the polygon with the existing

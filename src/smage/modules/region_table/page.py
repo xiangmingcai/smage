@@ -994,6 +994,16 @@ def _region_middle_panel(ctx, page) -> QWidget:
             lambda: _region_delete_last_anchor(page)
         )
         page._region_anchor_shortcuts.append(shortcut)
+    # Space adds an anchor at the cursor.  It is parented to the page (not
+    # the plot) so it still works while the Region in / out button has the
+    # keyboard focus, and it only consumes Space while a polygon is being
+    # drawn; it never starts a pan or any other mouse action.
+    space = QShortcut(QKeySequence(Qt.Key.Key_Space), page)
+    space.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+    space.setAutoRepeat(False)
+    space.setEnabled(False)
+    space.activated.connect(lambda: _region_add_anchor_at_hover(page))
+    page._region_anchor_shortcuts.append(space)
     plot_widget.scene().sigMouseClicked.connect(
         lambda event: _region_on_image_click(ctx, page, event)
     )
@@ -2101,6 +2111,13 @@ def _region_delete_last_anchor(page) -> None:
     viewbox = getattr(page, "_region_viewbox", None)
     if viewbox is not None:
         viewbox.remove_last_polygon_point()
+
+
+def _region_add_anchor_at_hover(page) -> None:
+    """Space adds an anchor at the cursor; it never pans the plot."""
+    viewbox = getattr(page, "_region_viewbox", None)
+    if viewbox is not None:
+        viewbox.add_polygon_point_at_hover()
 
 
 def _region_note_tool_click(page) -> None:

@@ -2,13 +2,12 @@
 
 ## Highlights
 
-- **Region (table)** stays responsive with hundreds of Regions: selecting
-  a Sub-region no longer rebuilds the whole Region tree, overlays are
-  updated in place, and adding or editing a Region touches only the
-  affected rows.
-- Click hit-testing skips Sub-regions whose outline does not cover the
-  click, and the click that closes a polygon no longer selects the Region
-  underneath it.
+- **Region (table)**: **Space** adds a polygon anchor at the cursor while
+  drawing (Region in / out, Add Sub-region and the detection-gate Polygon
+  tool); Delete / Backspace still undo, and Space never pans the plot.
+- Opening a module no longer leaves the toolbar's **Close** (or **Save**)
+  button focused, so pressing Space right after opening cannot close the
+  module.
 
 ## Downloads
 
