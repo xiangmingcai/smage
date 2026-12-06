@@ -3,6 +3,20 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.9.5 — 2026-12-06
+
+- **Region (table)** stays responsive with hundreds of Regions: selecting a
+  Sub-region no longer rebuilds the whole Region tree, and overlays are
+  updated in place (a selection only repaints the affected outline).
+- Adding a Region, editing with Region in / out, adding a Sample or a new
+  Sub-region updates only the affected tree rows.
+- Click hit-testing skips Sub-regions whose drawn path does not cover the
+  click.
+- The click that closes a polygon no longer selects the Region underneath
+  it; the drawing tool keeps its selection.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.9.4 — 2026-12-05
 
 - **Region (table)** has a **Region move** tool: drag the selected

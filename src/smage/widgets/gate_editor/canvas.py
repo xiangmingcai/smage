@@ -4,7 +4,16 @@ from __future__ import annotations
 import math
 
 import pyqtgraph as pg
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QTimer, Qt
+from PySide6.QtCore import (
+    QEvent,
+    QObject,
+    QPoint,
+    QPointF,
+    QRectF,
+    QTimer,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import QAction, QColor, QMouseEvent, QPainter, QPainterPath
 from PySide6.QtWidgets import QApplication, QFrame, QGraphicsView, QMenu
 
@@ -89,6 +98,11 @@ class _NoClickScatter(pg.ScatterPlotItem):
 
 class _GateViewBox(pg.ViewBox):
     """Scatter ViewBox that draws gate ROIs (rectangle / ellipse / polygon)."""
+
+    # Emitted when a click is used by the active drawing tool.  Owners use it
+    # to ignore the click that finishes a polygon: pyqtgraph's scene emits its
+    # own sigMouseClicked only after the tool has already been cleared.
+    toolClicked = Signal()
 
     def __init__(self, on_gate_created, on_empty_click=None,
                  on_context_menu=None, on_move_drag=None, *args, **kwargs):
@@ -294,6 +308,7 @@ class _GateViewBox(pg.ViewBox):
 
     def _handle_click(self, ev) -> None:
         if self._tool:
+            self.toolClicked.emit()
             # Breadcrumb: click-based tools (polygon/quadrant/split/range) are
             # otherwise invisible in the log until a gate finishes.
             try:

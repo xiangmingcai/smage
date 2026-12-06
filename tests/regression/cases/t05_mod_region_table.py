@@ -1856,5 +1856,236 @@ def anchor_delete_keys() -> None:
         harness.close_window(window)
 
 
+def _synthetic_regions(page, rt, count: int = 120) -> list:
+    """Many simple Regions on the previewed file (no conversion data)."""
+    from uuid import uuid4
+
+    path = page._region_preview.get("file")
+    regions = page._region_store.setdefault("regions", [])
+    created = []
+    for index in range(count):
+        x0 = 5.0 + (index % 10) * 8.0
+        y0 = 5.0 + (index // 10) * 8.0
+        region = {
+            "id": uuid4().hex,
+            "name": f"Perf {index + 1}",
+            "visible": True,
+            "style": rt._region_default_style(index),
+            "samples": {path: {"visible": True, "sub_regions": [{
+                "id": uuid4().hex,
+                "name": "Sub-region",
+                "visible": True,
+                "kind": "region",
+                "in": [[
+                    [x0, y0], [x0 + 4.0, y0],
+                    [x0 + 4.0, y0 + 4.0], [x0, y0 + 4.0],
+                ]],
+                "out": [],
+            }]}},
+        }
+        regions.append(region)
+        created.append(region)
+    return created
+
+
+@harness.case(
+    "mod.region_table.many_regions_incremental", "L4", "region_table",
+    tags=("fast",),
+)
+def many_regions_stay_incremental() -> None:
+    """With hundreds of Regions, clicks/add/edit skip whole-tree rebuilds."""
+    from PySide6.QtCore import QPointF, Qt
+
+    window, _project, page, ctx, first, _second, rt = _plot_case(
+        "rt_many_regions"
+    )
+    try:
+        viewbox = page._region_viewbox
+        regions = _synthetic_regions(page, rt)
+        rt._region_rebuild_region_tree(ctx, page)
+        rt._region_render_overlays(ctx, page)
+        harness.pump(100)
+        harness.eq(len(page._region_store["regions"]), 120)
+
+        calls = []
+        original_rebuild = rt._region_rebuild_region_tree
+        rt._region_rebuild_region_tree = lambda *a, **k: calls.append(1)
+
+        class _Click:
+            def __init__(self, x, y):
+                self._scene = viewbox.mapViewToScene(
+                    QPointF(float(x), float(y))
+                )
+
+            def button(self):
+                return Qt.MouseButton.LeftButton
+
+            def scenePos(self):
+                return self._scene
+
+            def isAccepted(self):
+                return False
+
+        try:
+            target_region = regions[2]
+            target_sub = target_region["samples"][first]["sub_regions"][0]
+            other_region = regions[5]
+            other_sub = other_region["samples"][first]["sub_regions"][0]
+            other_key = (other_region["id"], other_sub["id"])
+            other_item = page._region_overlay_items_by_sub[other_key]
+
+            # Click inside region 3: selection must not rebuild the tree.
+            rt._region_on_image_click(ctx, page, _Click(22.0, 6.0))
+            harness.eq(calls, [], "selecting a Region does not rebuild the tree")
+            harness.eq(page._region_selected_sub_id, target_sub["id"])
+            harness.check(
+                page._region_overlay_items_by_sub[other_key] is other_item,
+                "unchanged Sub-region overlays are reused, not rebuilt",
+            )
+
+            # Adding a Region inserts one row.
+            before = page._region_tree.topLevelItemCount()
+            rt._region_add_region(ctx, page)
+            harness.eq(calls, [], "adding a Region does not rebuild the tree")
+            harness.eq(page._region_tree.topLevelItemCount(), before + 1)
+
+            # Editing an existing Sub-region also skips the rebuild.
+            page._region_selected_region_id = target_region["id"]
+            page._region_selected_sample = first
+            page._region_selected_sub_id = target_sub["id"]
+            page._region_selected_subs = [{
+                "region": target_region["id"], "sample": first,
+                "sub": target_sub["id"],
+            }]
+            page._region_region_target = {
+                "region": target_region["id"], "sample": first,
+                "sub": target_sub["id"], "key": "region_in",
+            }
+            page._region_region_tool = "region_in"
+
+            class _FakeRoi:
+                def __init__(self, polygon):
+                    self._polygon = polygon
+
+                def pos(self):
+                    return QPointF(0.0, 0.0)
+
+                def getState(self):
+                    return {"points": [
+                        QPointF(float(x), float(y))
+                        for x, y in self._polygon
+                    ]}
+
+            rt._region_on_region_shape(
+                ctx, page, "region_in",
+                _FakeRoi([[20.0, 4.0], [28.0, 4.0], [28.0, 12.0],
+                          [20.0, 12.0]]),
+            )
+            harness.eq(calls, [], "editing a Sub-region does not rebuild the tree")
+            harness.eq(len(target_sub.get("in") or []), 1)
+
+            # Creating a new Sub-region adds only its row.
+            page._region_selected_sub_id = None
+            page._region_region_target = {
+                "region": target_region["id"], "sample": first,
+                "sub": None, "key": "region_in",
+            }
+            page._region_region_tool = "region_in"
+            rt._region_on_region_shape(
+                ctx, page, "region_in",
+                _FakeRoi([[40.0, 40.0], [44.0, 40.0], [44.0, 44.0],
+                          [40.0, 44.0]]),
+            )
+            harness.eq(calls, [], "a new Sub-region does not rebuild the tree")
+            harness.eq(
+                len(target_region["samples"][first]["sub_regions"]), 2
+            )
+            item = page._region_tree.currentItem()
+            harness.check(
+                item is not None and rt._region_item_key(item)[0] == "sub",
+                "the new Sub-region row is selected",
+            )
+        finally:
+            rt._region_rebuild_region_tree = original_rebuild
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.drawing_click_ignored", "L4", "region_table",
+    tags=("fast",),
+)
+def drawing_close_click_does_not_select() -> None:
+    """Closing a polygon over another Region must not jump to that Region."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtTest import QTest
+
+    window, _project, page, ctx, first, _second, rt = _plot_case(
+        "rt_drawing_click"
+    )
+    try:
+        region = {
+            "id": "r-1", "name": "Two subs", "visible": True,
+            "style": rt._region_default_style(0),
+            "samples": {first: {"visible": True, "sub_regions": [
+                # B comes first: the click under it is found before the
+                # edited A, so a stray selection would become visible.
+                {
+                    "id": "b", "name": "B", "visible": True,
+                    "kind": "region",
+                    "in": [[[55.0, 65.0], [65.0, 65.0], [65.0, 75.0],
+                            [55.0, 75.0]]],
+                    "out": [],
+                },
+                {
+                    "id": "a", "name": "A", "visible": True,
+                    "kind": "region",
+                    "in": [[[5.0, 15.0], [15.0, 15.0], [15.0, 25.0],
+                            [5.0, 25.0]]],
+                    "out": [],
+                },
+            ]}},
+        }
+        page._region_store["regions"] = [region]
+        page._region_selected_region_id = "r-1"
+        page._region_selected_sample = first
+        page._region_selected_sub_id = "a"
+        page._region_selected_subs = [
+            {"region": "r-1", "sample": first, "sub": "a"}
+        ]
+        rt._region_rebuild_region_tree(ctx, page)
+        rt._region_render_overlays(ctx, page)
+        harness.pump(100)
+
+        rt._region_set_region_tool(ctx, page, "region_in")
+        harness.eq(page._region_region_target["sub"], "a")
+
+        viewbox = page._region_viewbox
+        plot_widget = page._region_plot_widget
+
+        def click(x, y):
+            scene_pos = viewbox.mapViewToScene(QPointF(x, y))
+            QTest.mouseClick(
+                plot_widget.viewport(), Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+                plot_widget.mapFromScene(scene_pos),
+            )
+            harness.pump(50)
+
+        # Draw over Region B and close by clicking the first anchor again.
+        click(60.0, 70.0)
+        click(64.0, 70.0)
+        click(64.0, 74.0)
+        harness.eq(len(viewbox._polygon_pts), 3)
+        click(60.0, 70.0)
+        harness.eq(viewbox._polygon_pts, [], "the polygon closed")
+        harness.eq(
+            page._region_selected_sub_id, "a",
+            "closing the polygon did not select the Region underneath",
+        )
+    finally:
+        harness.close_window(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

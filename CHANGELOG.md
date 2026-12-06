@@ -4,6 +4,26 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.9.5] — 2026-12-06
+
+### Changed
+
+- **Region (table)** stays responsive with hundreds of Regions: selecting a
+  Sub-region (in the plot or the tree) no longer rebuilds the whole Region
+  tree, and overlay items are updated in place — a selection only repaints
+  the affected outline instead of rebuilding every Sub-region path.
+- **Region (table)**: **Add New Region**, **Region in** / **Region out**,
+  **Add Sample** and new Sub-regions insert or refresh only the affected
+  tree rows; they no longer recompute the Convert status of every Region.
+- Click hit-testing skips Sub-regions whose drawn path does not cover the
+  click, so a click on empty space is fast with many Regions.
+
+### Fixed
+
+- **Region (table)**: the click that closes a polygon (clicking its first
+  anchor) no longer selects and scrolls to the Region under the cursor; the
+  drawing tool keeps the selection it started with.
+
 ## [0.9.4] — 2026-12-05
 
 ### Added

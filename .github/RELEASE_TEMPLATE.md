@@ -2,15 +2,13 @@
 
 ## Highlights
 
-- **Region (table)** has a **Region move** tool: drag the selected
-  Sub-region with the mouse, repeat as needed, and click the button again
-  to stop. Moves stay in memory until the module is saved.
-- While drawing a polygon, **Delete** / **Backspace** undo the last anchor;
-  press repeatedly to remove several (Region in / out, Add Sub-region and
-  the detection-gate Polygon tool).
-- Region in / out now combine polygons with the Sub-region exactly, so an
-  unchanged boundary no longer shifts after an edit and a distant polygon
-  never distorts it. Hidden Sub-regions cannot be moved or edited.
+- **Region (table)** stays responsive with hundreds of Regions: selecting
+  a Sub-region no longer rebuilds the whole Region tree, overlays are
+  updated in place, and adding or editing a Region touches only the
+  affected rows.
+- Click hit-testing skips Sub-regions whose outline does not cover the
+  click, and the click that closes a polygon no longer selects the Region
+  underneath it.
 
 ## Downloads
 

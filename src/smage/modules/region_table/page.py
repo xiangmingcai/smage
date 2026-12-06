@@ -501,11 +501,16 @@ def _build_region_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
     page._region_region_target = None
     page._region_gate_rois = {}
     page._region_overlay_items = []
-    # (region id, sub-region id) -> overlay item, for the move tool.
+    # (region id, sub-region id) -> overlay item, for the move tool, and the
+    # cached geometry/style used to update only what changed.
     page._region_overlay_items_by_sub = {}
+    page._region_overlay_meta = {}
     page._region_grid_items = []
     page._region_move_mode = False
     page._region_move_drag = None
+    # Set for the click a drawing tool uses, so the scene's follow-up
+    # selection click does not jump the tree.
+    page._region_click_consumed = False
     page._region_edit_rois = []
     # Set only by the Region tree's "Edit boundary" action.  Selecting a
     # Sub-region otherwise just highlights it; building anchor handles for a
@@ -976,6 +981,7 @@ def _region_middle_panel(ctx, page) -> QWidget:
     plot_widget.setMinimumSize(240, 220)
     page._region_plot_widget = plot_widget
     page._region_viewbox = viewbox
+    viewbox.toolClicked.connect(lambda: _region_note_tool_click(page))
     # Delete / Backspace undo the last polygon anchor while drawing.  They
     # are scoped to the plot and stay disabled otherwise, so text fields and
     # pyqtgraph's Backspace zoom history keep their normal behaviour.
@@ -2097,6 +2103,19 @@ def _region_delete_last_anchor(page) -> None:
         viewbox.remove_last_polygon_point()
 
 
+def _region_note_tool_click(page) -> None:
+    """Remember that the drawing tool used a click (cleared after the event)."""
+    page._region_click_consumed = True
+    QTimer.singleShot(0, lambda: _region_clear_tool_click(page))
+
+
+def _region_clear_tool_click(page) -> None:
+    try:
+        page._region_click_consumed = False
+    except RuntimeError:
+        pass
+
+
 def _region_stop_move(page) -> None:
     """Leave the Region move tool (safe to call at any time)."""
     page._region_move_mode = False
@@ -2418,7 +2437,7 @@ def _region_region_tool_target(ctx, page, key):
     samples = region.setdefault("samples", {})
     if sample_path not in samples:
         samples[sample_path] = {"visible": True, "sub_regions": []}
-        _region_rebuild_region_tree(ctx, page)
+        _region_insert_sample_item(ctx, page, region, sample_path)
     return {
         "region": str(region.get("id")),
         "sample": sample_path,
@@ -2690,6 +2709,8 @@ def _region_on_region_shape(ctx, page, key, roi) -> None:
         sub = _region_sub_by_id(
             region, target["sample"], target["sub"]
         )
+    created_sub = False
+    deleted_sub = False
     if key == "region_out":
         if sub is None:
             return
@@ -2708,6 +2729,7 @@ def _region_on_region_shape(ctx, page, key, roi) -> None:
                 if item is not sub
             ]
             page._region_selected_sub_id = None
+            deleted_sub = True
         else:
             sub["kind"] = "region"
             sub["in"] = part["in"]
@@ -2729,6 +2751,7 @@ def _region_on_region_shape(ctx, page, key, roi) -> None:
                 "out": part["out"],
             }
             sample.setdefault("sub_regions", []).append(sub)
+            created_sub = True
         else:
             part = _region_retessellate(
                 sub.get("in") or [], sub.get("out") or [],
@@ -2743,7 +2766,13 @@ def _region_on_region_shape(ctx, page, key, roi) -> None:
         page._region_selected_sample = target["sample"]
         page._region_selected_sub_id = sub["id"]
 
-    _region_rebuild_region_tree(ctx, page)
+    # Update only the affected tree rows; rebuilding all Regions made each
+    # edit slow in projects with hundreds of them.
+    if created_sub:
+        _region_insert_sub_item(ctx, page, region, target["sample"], sub)
+    elif deleted_sub:
+        _region_refresh_region_children(ctx, page, region)
+    _region_select_tree_item(ctx, page)
     _region_style_panel_from_selection(ctx, page)
     _region_mark_dirty(ctx, page)
     _region_render_overlays(ctx, page)
@@ -3024,54 +3053,106 @@ def _region_on_tree_expanded(ctx, page, item) -> None:
     _region_mark_dirty(ctx, page)
 
 
+def _region_new_sub_item(region, sample_path, sub) -> QTreeWidgetItem:
+    """One Sub-region row of the Region tree."""
+    sub_item = QTreeWidgetItem([
+        str(sub.get("name") or "Sub-region"), "", "", "", "",
+    ])
+    sub_item.setData(
+        0, Qt.ItemDataRole.UserRole,
+        (
+            "sub", str(region.get("id")), str(sample_path),
+            str(sub.get("id")),
+        ),
+    )
+    sub_item.setFlags(
+        sub_item.flags() | Qt.ItemFlag.ItemIsEditable
+        | Qt.ItemFlag.ItemIsUserCheckable
+    )
+    sub_item.setCheckState(
+        1,
+        Qt.CheckState.Checked
+        if sub.get("visible", True)
+        else Qt.CheckState.Unchecked,
+    )
+    return sub_item
+
+
+def _region_new_sample_item(ctx, page, region, sample_path, sample,
+                            expansion) -> QTreeWidgetItem:
+    """One Sample row, with its Sub-region rows."""
+    sample_item = QTreeWidgetItem([
+        _region_file_name(ctx, sample_path, page._region_task_id),
+        "", "", "", "",
+    ])
+    sample_item.setData(
+        0, Qt.ItemDataRole.UserRole,
+        ("sample", str(region.get("id")), str(sample_path), None),
+    )
+    sample_item.setFlags(
+        sample_item.flags() | Qt.ItemFlag.ItemIsUserCheckable
+    )
+    sample_item.setCheckState(
+        1,
+        Qt.CheckState.Checked
+        if sample.get("visible", True)
+        else Qt.CheckState.Unchecked,
+    )
+    sample_item.setExpanded(bool(expansion.get(
+        _region_tree_state_key(
+            "sample", region.get("id"), sample_path
+        ), False
+    )))
+    for sub in sample.get("sub_regions") or []:
+        sample_item.addChild(_region_new_sub_item(region, sample_path, sub))
+    return sample_item
+
+
 def _region_fill_region_item(ctx, page, item, region, expansion) -> None:
     """Create the Sample and Sub-region rows of one Region."""
     for sample_path, sample in (region.get("samples") or {}).items():
-        sample_item = QTreeWidgetItem([
-            _region_file_name(ctx, sample_path, page._region_task_id),
-            "", "", "", "",
-        ])
-        sample_item.setData(
-            0, Qt.ItemDataRole.UserRole,
-            ("sample", str(region.get("id")), str(sample_path), None),
-        )
-        sample_item.setFlags(
-            sample_item.flags() | Qt.ItemFlag.ItemIsUserCheckable
-        )
-        sample_item.setCheckState(
-            1,
-            Qt.CheckState.Checked
-            if sample.get("visible", True)
-            else Qt.CheckState.Unchecked,
-        )
-        item.addChild(sample_item)
-        sample_item.setExpanded(bool(expansion.get(
-            _region_tree_state_key(
-                "sample", region.get("id"), sample_path
-            ), False
-        )))
-        for sub in sample.get("sub_regions") or []:
-            sub_item = QTreeWidgetItem([
-                str(sub.get("name") or "Sub-region"), "", "", "", "",
-            ])
-            sub_item.setData(
-                0, Qt.ItemDataRole.UserRole,
-                (
-                    "sub", str(region.get("id")), str(sample_path),
-                    str(sub.get("id")),
-                ),
-            )
-            sub_item.setFlags(
-                sub_item.flags() | Qt.ItemFlag.ItemIsEditable
-                | Qt.ItemFlag.ItemIsUserCheckable
-            )
-            sub_item.setCheckState(
-                1,
-                Qt.CheckState.Checked
-                if sub.get("visible", True)
-                else Qt.CheckState.Unchecked,
-            )
-            sample_item.addChild(sub_item)
+        item.addChild(_region_new_sample_item(
+            ctx, page, region, sample_path, sample, expansion
+        ))
+
+
+def _region_add_region_item(ctx, page, region, expansion,
+                            index=None) -> QTreeWidgetItem:
+    """Add one top-level Region row (channel cells and lazy children)."""
+    tree = page._region_tree
+    item = QTreeWidgetItem([
+        str(region.get("name") or "Region"), "", "", "", "",
+    ])
+    if index is None:
+        tree.addTopLevelItem(item)
+    else:
+        tree.insertTopLevelItem(index, item)
+    item.setData(
+        0, Qt.ItemDataRole.UserRole,
+        ("region", str(region.get("id")), None, None),
+    )
+    item.setFlags(
+        item.flags() | Qt.ItemFlag.ItemIsEditable
+        | Qt.ItemFlag.ItemIsUserCheckable
+    )
+    item.setCheckState(
+        1,
+        Qt.CheckState.Checked if region.get("visible", True)
+        else Qt.CheckState.Unchecked,
+    )
+    expanded = bool(expansion.get(
+        _region_tree_state_key("region", region.get("id")), False
+    ))
+    item.setExpanded(expanded)
+    _region_build_channel_cells(ctx, page, item, region)
+    if expanded:
+        _region_fill_region_item(ctx, page, item, region, expansion)
+    else:
+        # Building thousands of hidden rows on every tree refresh stalled the
+        # window; collapsed Regions get their children on expand.
+        item.setData(0, _REGION_PENDING_ROLE, True)
+        _region_add_pending_child(item)
+    return item
 
 
 def _region_ensure_region_children(ctx, page, item, region) -> None:
@@ -3104,6 +3185,94 @@ def _region_add_pending_child(item) -> None:
     item.addChild(placeholder)
 
 
+def _region_find_region_item(page, region_id):
+    tree = page._region_tree
+    for top in range(tree.topLevelItemCount()):
+        item = tree.topLevelItem(top)
+        key = _region_item_key(item)
+        if key and key[0] == "region" and str(key[1]) == str(region_id):
+            return item
+    return None
+
+
+def _region_find_sample_item(region_item, region_id, sample_path):
+    for index in range(region_item.childCount()):
+        child = region_item.child(index)
+        key = _region_item_key(child)
+        if (
+            key and key[0] == "sample"
+            and str(key[1]) == str(region_id)
+            and str(key[2]) == str(sample_path)
+        ):
+            return child
+    return None
+
+
+def _region_refresh_region_children(ctx, page, region) -> None:
+    """Rebuild only one Region's children (after a row was deleted)."""
+    region_item = _region_find_region_item(page, region.get("id"))
+    if region_item is None:
+        return
+    tree = page._region_tree
+    expansion = _region_tree_state(page)
+    expanded = bool(expansion.get(
+        _region_tree_state_key("region", region.get("id")), False
+    )) or bool(region_item.isExpanded())
+    tree.blockSignals(True)
+    while region_item.childCount():
+        region_item.takeChild(0)
+    if expanded:
+        _region_fill_region_item(ctx, page, region_item, region, expansion)
+        region_item.setData(0, _REGION_PENDING_ROLE, False)
+        region_item.setExpanded(True)
+    else:
+        region_item.setData(0, _REGION_PENDING_ROLE, True)
+        _region_add_pending_child(region_item)
+    tree.blockSignals(False)
+
+
+def _region_insert_sample_item(ctx, page, region, sample_path) -> None:
+    """Show a newly created Sample row without rebuilding the whole tree."""
+    region_item = _region_find_region_item(page, region.get("id"))
+    if region_item is None:
+        return
+    if region_item.data(0, _REGION_PENDING_ROLE):
+        # The children are built from the store on expand, which has it.
+        return
+    if _region_find_sample_item(
+        region_item, region.get("id"), sample_path
+    ) is not None:
+        return
+    sample = (region.get("samples") or {}).get(sample_path) or {}
+    item = _region_new_sample_item(
+        ctx, page, region, sample_path, sample, _region_tree_state(page)
+    )
+    tree = page._region_tree
+    tree.blockSignals(True)
+    region_item.addChild(item)
+    tree.blockSignals(False)
+
+
+def _region_insert_sub_item(ctx, page, region, sample_path, sub) -> None:
+    """Show a newly created Sub-region row without rebuilding the tree."""
+    region_item = _region_find_region_item(page, region.get("id"))
+    if region_item is None:
+        return
+    if region_item.data(0, _REGION_PENDING_ROLE):
+        return
+    sample_item = _region_find_sample_item(
+        region_item, region.get("id"), sample_path
+    )
+    if sample_item is None:
+        # The tree does not have the Sample row yet: refresh this Region only.
+        _region_refresh_region_children(ctx, page, region)
+        return
+    tree = page._region_tree
+    tree.blockSignals(True)
+    sample_item.addChild(_region_new_sub_item(region, sample_path, sub))
+    tree.blockSignals(False)
+
+
 def _region_rebuild_region_tree(ctx, page) -> None:
     tree = page._region_tree
     tree.blockSignals(True)
@@ -3112,41 +3281,18 @@ def _region_rebuild_region_tree(ctx, page) -> None:
     page._region_channel_checks = {}
     expansion = _region_tree_state(page)
     for region in page._region_store.get("regions") or []:
-        item = QTreeWidgetItem([
-            str(region.get("name") or "Region"), "", "", "", "",
-        ])
-        item.setData(
-            0, Qt.ItemDataRole.UserRole,
-            ("region", str(region.get("id")), None, None),
-        )
-        item.setFlags(
-            item.flags() | Qt.ItemFlag.ItemIsEditable
-            | Qt.ItemFlag.ItemIsUserCheckable
-        )
-        item.setCheckState(
-            1,
-            Qt.CheckState.Checked if region.get("visible", True)
-            else Qt.CheckState.Unchecked,
-        )
-        tree.addTopLevelItem(item)
-        expanded = bool(expansion.get(
-            _region_tree_state_key("region", region.get("id")), False
-        ))
-        item.setExpanded(expanded)
-        _region_build_channel_cells(ctx, page, item, region)
-        if expanded:
-            _region_fill_region_item(ctx, page, item, region, expansion)
-        else:
-            # Building thousands of hidden rows on every tree refresh stalled
-            # the window; collapsed Regions get their children on expand.
-            item.setData(0, _REGION_PENDING_ROLE, True)
-            _region_add_pending_child(item)
+        _region_add_region_item(ctx, page, region, expansion)
     tree.blockSignals(False)
     _region_select_tree_item(ctx, page)
 
 
 def _region_select_tree_item(ctx, page) -> None:
     tree = page._region_tree
+    # With ExtendedSelection, reusing the tree rows keeps earlier selected
+    # Sub-regions selected; a programmatic selection must replace them.
+    tree.blockSignals(True)
+    tree.clearSelection()
+    tree.blockSignals(False)
     target = page._region_selected_sub_id
     for top in range(tree.topLevelItemCount()):
         item = tree.topLevelItem(top)
@@ -4100,7 +4246,13 @@ def _region_add_region(ctx, page) -> None:
     page._region_selected_region_id = region["id"]
     page._region_selected_sample = None
     page._region_selected_sub_id = None
-    _region_rebuild_region_tree(ctx, page)
+    # Insert just the new row: rebuilding every Region here made "Add New
+    # Region" slow in projects with hundreds of Regions.
+    tree = page._region_tree
+    tree.blockSignals(True)
+    _region_add_region_item(ctx, page, region, _region_tree_state(page))
+    tree.blockSignals(False)
+    _region_select_tree_item(ctx, page)
     _region_style_panel_from_selection(ctx, page)
     _region_mark_dirty(ctx, page)
     _region_render_overlays(ctx, page)
@@ -4135,7 +4287,7 @@ def _region_add_sample(ctx, page, region_id) -> None:
         if not path:
             continue
         samples[path] = {"visible": True, "sub_regions": []}
-    _region_rebuild_region_tree(ctx, page)
+        _region_insert_sample_item(ctx, page, region, path)
     _region_mark_dirty(ctx, page)
 
 
@@ -4384,6 +4536,7 @@ def _region_clear_overlays(page) -> None:
             pass
     page._region_overlay_items = []
     page._region_overlay_items_by_sub = {}
+    page._region_overlay_meta = {}
     _region_clear_edit_rois(page)
 
 
@@ -4402,6 +4555,8 @@ def _region_drop_view_items(page) -> None:
         except Exception:  # noqa: BLE001
             pass
     page._region_overlay_items = []
+    page._region_overlay_items_by_sub = {}
+    page._region_overlay_meta = {}
     for roi in list(getattr(page, "_region_gate_rois", {}).values()):
         try:
             page._region_viewbox.removeItem(roi)
@@ -4425,6 +4580,11 @@ def _region_on_image_click(ctx, page, event) -> None:
         page._region_gate_tool or page._region_region_tool
         or page._region_move_mode
     ):
+        return
+    if getattr(page, "_region_click_consumed", False):
+        # The active tool used this click (for example it closed the polygon
+        # being drawn): selecting under it would jump the tree unexpectedly.
+        page._region_click_consumed = False
         return
     for roi in getattr(page, "_region_gate_rois", {}).values():
         try:
@@ -4451,12 +4611,26 @@ def _region_on_image_click(ctx, page, event) -> None:
         for sub in sample.get("sub_regions") or []:
             if not sub.get("visible", True):
                 continue
+            if not sub.get("in"):
+                continue
+            # Cheap prefilter: only the Sub-regions whose drawn path covers
+            # the click need the exact point-in-polygon test.
+            overlay = page._region_overlay_items_by_sub.get(
+                (str(region.get("id")), str(sub.get("id")))
+            )
+            if overlay is not None:
+                try:
+                    bounds = overlay.path().boundingRect().translated(
+                        overlay.pos()
+                    )
+                    if not bounds.contains(point):
+                        continue
+                except RuntimeError:
+                    overlay = None
             part = [{
                 "in": sub.get("in") or [],
                 "out": sub.get("out") or [],
             }]
-            if not part[0]["in"]:
-                continue
             if not bool(region_parts_mask(part, x, y)[0]):
                 continue
             page._region_selected_region_id = str(region.get("id"))
@@ -4467,7 +4641,9 @@ def _region_on_image_click(ctx, page, event) -> None:
                 "sample": str(path),
                 "sub": str(sub.get("id")),
             }]
-            _region_rebuild_region_tree(ctx, page)
+            # Selecting changes no data: point at the existing row instead of
+            # rebuilding the whole tree.
+            _region_select_tree_item(ctx, page)
             _region_style_panel_from_selection(ctx, page)
             item = page._region_tree.currentItem()
             if item is not None:
@@ -4476,16 +4652,76 @@ def _region_on_image_click(ctx, page, event) -> None:
             return
 
 
+def _region_sub_path(page, inside, outside) -> QPainterPath:
+    """One Sub-region's plot-coordinate path (even-odd rings)."""
+    path_item = QPainterPath()
+    path_item.setFillRule(Qt.FillRule.OddEvenFill)
+    for ring in list(inside) + list(outside):
+        if len(ring) < 3:
+            continue
+        plot_ring = _region_forward_ring(page, ring)
+        path_item.addPolygon(QPolygonF([
+            QPointF(float(x), float(y)) for x, y in plot_ring
+        ]))
+        path_item.closeSubpath()
+    return path_item
+
+
+def _region_overlay_style_key(style, is_selected) -> tuple:
+    return (
+        tuple(int(value) for value in style["fill"]),
+        tuple(int(value) for value in style["edge"]),
+        round(float(style["fill_opacity"]), 4),
+        round(float(style["edge_width"]), 4),
+        bool(is_selected),
+    )
+
+
+def _region_apply_overlay_style(item, style, is_selected) -> None:
+    fill = style["fill"]
+    edge = style["edge"]
+    opacity = max(0.0, min(1.0, style["fill_opacity"]))
+    item.setBrush(
+        QBrush(QColor(int(fill[0]), int(fill[1]), int(fill[2]),
+                      int(round(opacity * 255))))
+    )
+    # Use the chosen width exactly; selecting a Region must not silently
+    # clamp widths 0–2 to 3 px.
+    width = max(0.0, float(style["edge_width"]))
+    if is_selected:
+        # Selection only highlights the boundary; anchors are built by Edit
+        # boundary, so a complex Sub-region stays cheap.
+        item.setPen(QPen(QColor("#ffd166"), max(2.5, width + 1.5)))
+    elif width > 0:
+        item.setPen(QPen(
+            QColor(int(edge[0]), int(edge[1]), int(edge[2])), width,
+        ))
+    else:
+        item.setPen(QPen(Qt.PenStyle.NoPen))
+
+
 def _region_render_overlays(ctx, page) -> None:
+    """Update the overlay items in place; only what changed is rebuilt.
+
+    Rebuilding every Sub-region path on each selection made clicking a
+    Region in a project with hundreds of Regions visibly slow.  The rings
+    are compared by object identity (every edit assigns new lists), so a
+    plain selection change only updates the pen of the affected items.
+    """
     if not hasattr(page, "_region_viewbox"):
         return
-    _region_clear_overlays(page)
     path = page._region_preview.get("file")
     _region_prune_edit_boundary(page, path)
+    meta = getattr(page, "_region_overlay_meta", None)
+    if meta is None:
+        meta = {}
+        page._region_overlay_meta = meta
     if not path:
+        _region_clear_overlays(page)
         return
     regions = page._region_store.get("regions") or []
     total = max(1, len(regions))
+    kept = set()
     for index, region in enumerate(regions):
         if not region.get("visible", True):
             continue
@@ -4493,72 +4729,85 @@ def _region_render_overlays(ctx, page) -> None:
         if sample is None or not sample.get("visible", True):
             continue
         style = _region_style_for(region)
+        region_id = str(region.get("id"))
         selected_subs = {
             str(entry.get("sub"))
             for entry in (getattr(page, "_region_selected_subs", None) or [])
             if str(entry.get("sample")) == str(path)
-            and str(entry.get("region")) == str(region.get("id"))
+            and str(entry.get("region")) == region_id
         }
         if (
             page._region_selected_sub_id
             and page._region_selected_sample == path
-            and str(region.get("id"))
-            == str(page._region_selected_region_id or "")
+            and region_id == str(page._region_selected_region_id or "")
         ):
             selected_subs.add(str(page._region_selected_sub_id))
         for sub in sample.get("sub_regions") or []:
             if not sub.get("visible", True):
                 continue
-            rings = list(sub.get("in") or []) + list(sub.get("out") or [])
-            if not any(len(ring) >= 3 for ring in rings):
+            inside = sub.get("in")
+            if inside is None:
+                inside = sub["in"] = []
+            outside = sub.get("out")
+            if outside is None:
+                outside = sub["out"] = []
+            if not any(
+                len(ring) >= 3 for ring in list(inside) + list(outside)
+            ):
                 continue
+            key = (region_id, str(sub.get("id")))
+            kept.add(key)
             is_selected = str(sub.get("id")) in selected_subs
-            # One path per sub-region: even-odd makes every nested ring a
-            # hole/island correctly, including a new in inside an old out.
-            path_item = QPainterPath()
-            path_item.setFillRule(Qt.FillRule.OddEvenFill)
-            for ring in rings:
-                if len(ring) < 3:
-                    continue
-                plot_ring = _region_forward_ring(page, ring)
-                path_item.addPolygon(QPolygonF([
-                    QPointF(float(x), float(y)) for x, y in plot_ring
-                ]))
-                path_item.closeSubpath()
-            item = QGraphicsPathItem(path_item)
-            fill = style["fill"]
-            edge = style["edge"]
-            opacity = max(0.0, min(1.0, style["fill_opacity"]))
-            item.setBrush(
-                QBrush(QColor(int(fill[0]), int(fill[1]), int(fill[2]),
-                              int(round(opacity * 255))))
+            style_key = _region_overlay_style_key(style, is_selected)
+            z_value = (
+                10 + (total - index) * 0.01
+                + (0.5 if is_selected else 0.0)
             )
-            # Use the chosen width exactly; selecting a Region must not
-            # silently clamp widths 0–2 to 3 px.
-            width = max(0.0, float(style["edge_width"]))
-            if is_selected:
-                # Selection only highlights the boundary; anchors are built
-                # by Edit boundary, so a complex Sub-region stays cheap.
-                item.setPen(QPen(
-                    QColor("#ffd166"), max(2.5, width + 1.5)
-                ))
-            elif width > 0:
-                item.setPen(QPen(
-                    QColor(int(edge[0]), int(edge[1]), int(edge[2])),
-                    width,
-                ))
-            else:
-                item.setPen(QPen(Qt.PenStyle.NoPen))
-            item.setZValue(
-                10 + (total - index) * 0.01 + (0.5 if is_selected else 0.0)
-            )
-            item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            page._region_viewbox.addItem(item, ignoreBounds=True)
-            page._region_overlay_items.append(item)
-            page._region_overlay_items_by_sub[
-                (str(region.get("id")), str(sub.get("id")))
-            ] = item
+            entry = meta.get(key)
+            item = page._region_overlay_items_by_sub.get(key)
+            if item is None or entry is None:
+                item = QGraphicsPathItem(
+                    _region_sub_path(page, inside, outside)
+                )
+                item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                _region_apply_overlay_style(item, style, is_selected)
+                item.setZValue(z_value)
+                page._region_viewbox.addItem(item, ignoreBounds=True)
+                page._region_overlay_items.append(item)
+                page._region_overlay_items_by_sub[key] = item
+                meta[key] = {
+                    "in": inside, "out": outside,
+                    "style": style_key, "z": z_value,
+                }
+                continue
+            if entry["in"] is not inside or entry["out"] is not outside:
+                # The move tool shifts the item live; the rebuilt path is in
+                # data coordinates again, so reset the offset first.
+                item.setPos(0.0, 0.0)
+                item.setPath(_region_sub_path(page, inside, outside))
+                entry["in"] = inside
+                entry["out"] = outside
+            if entry["style"] != style_key:
+                _region_apply_overlay_style(item, style, is_selected)
+                entry["style"] = style_key
+            if entry["z"] != z_value:
+                item.setZValue(z_value)
+                entry["z"] = z_value
+    for key in list(page._region_overlay_items_by_sub):
+        if key in kept:
+            continue
+        item = page._region_overlay_items_by_sub.pop(key)
+        meta.pop(key, None)
+        try:
+            page._region_viewbox.removeItem(item)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            page._region_overlay_items.remove(item)
+        except ValueError:
+            pass
 
+    _region_clear_edit_rois(page)
     sub = _region_editing_sub(page, path)
     if sub is not None:
         region = _region_selected_region(page)
@@ -4621,7 +4870,7 @@ def _region_on_subregion_ring_changed(
         for point in points
     ]
     sub[kind] = rings
-    _region_rebuild_region_tree(ctx, page)
+    _region_select_tree_item(ctx, page)
     _region_mark_dirty(ctx, page)
     _region_render_overlays(ctx, page)
 
