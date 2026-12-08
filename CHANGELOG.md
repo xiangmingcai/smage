@@ -4,6 +4,23 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.9.7] — 2026-12-08
+
+### Fixed
+
+- The application no longer aborts with a native Windows error
+  (`0x80010108`, `RPC_E_DISCONNECTED`) during long sessions. CPython's
+  automatic cyclic garbage collection could run inside a Qt call — creating
+  Figure scatter items, painting axes, loading Region stores or saving a
+  project — and finalising PySide6 objects there aborted the process.
+  Automatic cyclic GC is now disabled; it runs from an idle collector when
+  no mouse button is held and no modal/popup window is open (checked every
+  10 s, at most one collection per 30 s). Normal reference-counted objects
+  are still freed immediately.
+- Native crash stacks are now written next to the project's session log
+  (`log/fault_<session>.log`) as well as `%APPDATA%\Smage\fault.log`, so a
+  crash report copied from another computer includes the stack.
+
 ## [0.9.6] — 2026-12-06
 
 ### Added

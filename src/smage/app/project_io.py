@@ -139,6 +139,16 @@ class ProjectIOMixin:
         except Exception:
             pass
         info["os"] = f"{platform.system()} {platform.release()}"
+        try:
+            from smage.app.gc_policy import gc_policy_state
+
+            state = gc_policy_state()
+            info["gc"] = (
+                f"idle:{state['check_ms']}ms/{state['min_interval_s']}s"
+                if state["automatic_disabled"] else "auto"
+            )
+        except Exception:  # noqa: BLE001 - a header field must not break open
+            pass
         return info
 
     def closeEvent(self, event) -> None:

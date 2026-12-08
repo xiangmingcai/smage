@@ -2,12 +2,12 @@
 
 ## Highlights
 
-- **Region (table)**: **Space** adds a polygon anchor at the cursor while
-  drawing (Region in / out, Add Sub-region and the detection-gate Polygon
-  tool); Delete / Backspace still undo, and Space never pans the plot.
-- Opening a module no longer leaves the toolbar's **Close** (or **Save**)
-  button focused, so pressing Space right after opening cannot close the
-  module.
+- Fixed a native Windows crash (`0x80010108`, `RPC_E_DISCONNECTED`) in long
+  sessions: automatic cyclic garbage collection is disabled and runs only
+  from an idle collector, so it can no longer finalise Qt objects inside a
+  Figure render, an axis paint, a Region load or a project save.
+- Native crash stacks are also written to the project's
+  `log/fault_<session>.log`.
 
 ## Downloads
 

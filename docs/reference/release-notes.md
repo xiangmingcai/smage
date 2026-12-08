@@ -3,6 +3,18 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.9.7 — 2026-12-08
+
+- Fixed a native Windows crash (`0x80010108`, `RPC_E_DISCONNECTED`) in long
+  sessions. Automatic cyclic garbage collection is now disabled and runs
+  only from an idle collector (no mouse button held, no modal window), so it
+  can no longer finalise Qt objects inside a Figure render, an axis paint, a
+  Region load or a project save.
+- Native crash stacks are also written to the project's
+  `log/fault_<session>.log`, so they travel with a project's logs.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.9.6 — 2026-12-06
 
 - **Region (table)**: **Space** adds a polygon anchor at the cursor while

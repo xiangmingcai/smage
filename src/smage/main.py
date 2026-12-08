@@ -24,9 +24,13 @@ from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QMessageBox, Q
 
 from smage.extensions_registry import EXTENSION_DEFS, _extension_def
 from smage.app.logging_setup import (
-    _install_excepthook, _install_faulthandler, _install_qt_message_handler,
+    _install_excepthook,
+    _install_faulthandler,
+    _install_qt_message_handler,
+    _redirect_faulthandler,
 )
-from smage.runlog import runlog
+from smage.app.gc_policy import install_gc_policy
+from smage.runlog import runlog, set_log_opened_hook
 from smage.app.module_sizes import ModuleSizesMixin
 from smage.app.project_io import ProjectIOMixin
 from smage.app.extensions import (ExtensionsMixin)
@@ -267,6 +271,10 @@ class MainWindow(QMainWindow, WorkflowTreeMixin, ModuleHostMixin, ExtensionsMixi
         if app is not None:
             app.installEventFilter(self._action_logger)
         self._action_logger.log_actions(self.menuBar())
+        # Cyclic GC is disabled and runs from an idle collector only: a
+        # collection inside a Qt call aborts the process on Windows
+        # (RPC_E_DISCONNECTED, see smage.core.gc_guard).
+        install_gc_policy()
         self.statusBar().showMessage("Ready")
 
 
@@ -428,6 +436,8 @@ def main() -> int:
         return _run_script(sys.argv[index + 1])
     _install_excepthook()
     _install_faulthandler()
+    # Keep the native-crash stack with the project's session log.
+    set_log_opened_hook(_redirect_faulthandler)
     _install_qt_message_handler()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)

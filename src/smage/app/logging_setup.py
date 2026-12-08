@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
+
 from smage.core.settings import _settings_dir
 from smage.runlog import runlog
 import sys
@@ -68,6 +70,34 @@ def _install_faulthandler() -> None:
         faulthandler.enable(file=handle, all_threads=True)
         _FAULT_HANDLER_FILE = handle
     except Exception:  # noqa: BLE001 - diagnostics must never block start-up
+        pass
+
+
+def _redirect_faulthandler(log_path) -> None:
+    """Write native-crash stacks next to the project's session log.
+
+    ``%APPDATA%\\Smage\\fault.log`` is easy to lose when a crash report is
+    copied out of another computer; a project-local ``fault_<session>.log``
+    travels with the session log.  Called through the runlog hook whenever a
+    project session log opens.
+    """
+    global _FAULT_HANDLER_FILE
+    try:
+        import faulthandler
+
+        source = Path(log_path)
+        fault_path = source.with_name(f"fault_{source.stem}.log")
+        fault_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = fault_path.open("a", encoding="utf-8")
+        faulthandler.enable(file=handle, all_threads=True)
+        previous = _FAULT_HANDLER_FILE
+        _FAULT_HANDLER_FILE = handle
+        if previous is not None:
+            try:
+                previous.close()
+            except OSError:
+                pass
+    except Exception:  # noqa: BLE001 - diagnostics must never block work
         pass
 
 

@@ -143,6 +143,45 @@ def tab_switch_does_not_arm_buttons() -> None:
         _close(window)
 
 
+@harness.case("shell.gc.idle_policy", "L5", "shell", tags=("fast",))
+def idle_gc_policy() -> None:
+    """Automatic cyclic GC is off; collection runs only from an idle check."""
+    import gc as _gc
+
+    from smage.app import gc_policy
+    from smage.core import gc_guard
+
+    window, _project = _open("shell_gc_policy")
+    try:
+        harness.check(gc_guard.automatic_gc_disabled())
+        harness.check(not _gc.isenabled(), "automatic cyclic GC is off")
+        state = gc_policy.gc_policy_state()
+        harness.check(state["automatic_disabled"])
+        harness.check(state["collector"], "the idle collector exists")
+        harness.check(state["timer_active"], "the idle timer is running")
+
+        # A nested guard must not turn automatic collection back on.
+        with gc_guard._defer_gc():
+            harness.check(not _gc.isenabled())
+        harness.check(not _gc.isenabled())
+
+        collector = gc_policy._collector
+        harness.check(collector is not None)
+        calls = []
+        original = _gc.collect
+        _gc.collect = lambda *a, **k: calls.append(1) or 0
+        try:
+            collector._last_collect = 0.0
+            collector._maybe_collect()
+            harness.eq(calls, [1], "an idle check collects cyclic garbage")
+            collector._maybe_collect()
+            harness.eq(calls, [1], "collections are rate-limited")
+        finally:
+            _gc.collect = original
+    finally:
+        _close(window)
+
+
 @harness.case("shell.workflow.add", "L5", "shell", tags=("smoke",))
 def workflow_add() -> None:
     window, _project = _open("shell_add")

@@ -101,6 +101,12 @@ class SessionLog:
             self._shutdown_locked()
             if not self._open_locked(log_dir):
                 return
+        hook = _log_opened_hook
+        if hook is not None and self._path is not None:
+            try:
+                hook(self._path)
+            except Exception:  # noqa: BLE001 - logging must never block
+                pass
         self.info(
             "app.start",
             project=str(project_dir),
@@ -300,3 +306,13 @@ class SessionLog:
 
 # The one session log used by the application.
 runlog = SessionLog()
+
+# Called with the session log path whenever a project log opens.  The app
+# uses it to keep the faulthandler crash stack next to the session log.
+_log_opened_hook = None
+
+
+def set_log_opened_hook(hook) -> None:
+    """Register ``hook(session_log_path)``; ``None`` removes it."""
+    global _log_opened_hook
+    _log_opened_hook = hook
