@@ -46,6 +46,7 @@ import copy
 from pathlib import Path
 from smage.data import columns as _data_columns
 from smage.data import files as _data_files
+from smage.data import gate_refs as _data_gate_refs
 from smage.data import naming as _data_naming
 from smage.data import stores as _data_stores
 from smage.modules.import_ import page as _import__page
@@ -911,34 +912,76 @@ class WorkflowTreeMixin:
         When the Gating task is part of the pasted subtree it gets a new id,
         so the rules must follow it. A Gate2Col pasted under a different
         Gating task is re-attached through the gate id it still carries.
+        Region (table) preview filter/layers and Figure overlay filter/layers
+        carry the same kind of reference and are re-attached the same way.
         """
         stack = [task]
         while stack:
             node = stack.pop()
             stack.extend(node.get("children", []))
-            if node.get("type") != "gate2col":
+            node_type = node.get("type")
+            if node_type == "region_table":
+                params = node.setdefault("params", {})
+                plot = {
+                    "filter": params.get("preview_filter"),
+                    "layers": params.get("preview_layers"),
+                }
+                if _data_gate_refs.heal_gate_refs_in_plot(
+                    self._ctx, node.get("id"), plot, mapping
+                ):
+                    params["preview_filter"] = plot.get("filter")
+                    if isinstance(plot.get("layers"), list):
+                        params["preview_layers"] = plot["layers"]
+                continue
+            if node_type == "figure":
+                params = node.setdefault("params", {})
+                for plot_dict in params.get("plots") or []:
+                    if isinstance(plot_dict, dict):
+                        _data_gate_refs.heal_gate_refs_in_plot(
+                            self._ctx, node.get("id"), plot_dict, mapping
+                        )
+                continue
+            if node_type == "subsample":
+                params = node.setdefault("params", {})
+                filters = params.get("gate_filters")
+                if isinstance(filters, list):
+                    kept = []
+                    for entry in filters:
+                        healed = _data_gate_refs.heal_gate_ref(
+                            self._ctx, node.get("id"), entry, mapping
+                        )
+                        if healed is not None:
+                            kept.append(healed)
+                    params["gate_filters"] = kept
+                continue
+            if node_type == "region_size":
+                _data_gate_refs.remap_region_size_keys(
+                    node.setdefault("params", {}), mapping
+                )
+                continue
+            if node_type != "gate2col":
                 continue
             rules = (node.get("params") or {}).get("rules") or []
-            chain = _data_files._task_chain(self._ctx, node.get("id"))
-            gating_tasks = [
-                t for t in chain[:-1]
-                if t.get("type") in ("gating", "region")
-            ]
-            known = {t.get("id") for t in gating_tasks}
-            gate_owner = {}
-            for owner in reversed(gating_tasks):  # nearest ancestor first
-                for gate in _data_stores._gating_gates_for(self._ctx, owner):
-                    gate_owner.setdefault(gate.get("id"), owner.get("id"))
             for rule in rules:
-                current = rule.get("gate_task")
-                if current and str(current) in mapping:
-                    current = mapping[str(current)]
-                    rule["gate_task"] = current
-                if current in known:
+                old_task = rule.get("gate_task")
+                old_gate = rule.get("gate_id")
+                if not old_task or not old_gate:
                     continue
-                gate_id = rule.get("gate_id")
-                if gate_id and gate_id in gate_owner:
-                    rule["gate_task"] = gate_owner[gate_id]
+                healed = _data_gate_refs.heal_gate_ref(
+                    self._ctx,
+                    node.get("id"),
+                    {
+                        "task_id": old_task, "gate_id": old_gate,
+                        "name": str(rule.get("_default") or ""),
+                    },
+                    mapping,
+                )
+                if healed is None:
+                    rule["gate_task"] = None
+                    rule["gate_id"] = None
+                else:
+                    rule["gate_task"] = healed["task_id"]
+                    rule["gate_id"] = healed["gate_id"]
 
     def _paste_task(self, task_def: dict, with_branch: bool = False) -> None:
         """Paste a single task (or, with_branch, its whole branch) as a child."""
@@ -952,9 +995,11 @@ class WorkflowTreeMixin:
         self._reset_pasted_outputs(new_task)
         self._remap_pasted_paths(new_task, mapping)
         task_def.setdefault("children", []).append(new_task)
+        # Restore the copied gate/region stores first: the reference remap
+        # below resolves gate ids against the pasted gate trees.
+        _data_stores._restore_gating_stores(self._ctx, new_task, mapping)
         self._remap_pasted_refs(new_task, mapping)
         self._remap_pasted_files(new_task)
-        _data_stores._restore_gating_stores(self._ctx, new_task, mapping)
         if self.project is not None:
             self.project.save()
         self._refresh_workflow_tree()

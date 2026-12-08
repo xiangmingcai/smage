@@ -2194,5 +2194,133 @@ def space_adds_anchor() -> None:
         harness.close_window(window)
 
 
+@harness.case(
+    "mod.region_table.preview_refs_heal", "L4", "region_table",
+    tags=("fast",),
+)
+def stale_preview_gate_refs_are_healed() -> None:
+    """Opening the module re-attaches preview gates to its own ancestors."""
+    window, project, page, ctx, first, _second, rt = _plot_case(
+        "rt_preview_refs_heal"
+    )
+    try:
+        ctx._close_module_page(page)
+        harness.pump(150)
+        task = ctx._find_task_by_id("rt-1")
+        params = task.setdefault("params", {})
+        params["files"] = [first, _second]
+        params["preview_filter"] = {
+            "task_id": "g-old", "gate_id": "left",
+        }
+        params["preview_layers"] = [
+            {"task_id": "g-old", "gate_id": "missing",
+             "name": "Left", "color": [1, 2, 3], "visible": True},
+            {"task_id": "g-old", "gate_id": "bottom",
+             "name": "Bottom", "color": [4, 5, 6], "visible": True},
+            {"task_id": "g-old", "gate_id": "missing",
+             "name": "Gone", "color": [7, 8, 9], "visible": True},
+        ]
+        window.project.save()
+
+        window._open_module("rt-1", "region_table", "Region (table)")
+        harness.pump(400)
+        reopened = window.tabs.currentWidget()
+        preview = reopened._region_preview
+        harness.eq(
+            preview["filter"], {"task_id": "g-1", "gate_id": "left"},
+            "the filter follows the current Gating ancestor",
+        )
+        harness.eq(
+            [layer["task_id"] for layer in preview["layers"]],
+            ["g-1", "g-1"],
+        )
+        harness.eq(
+            [layer["gate_id"] for layer in preview["layers"]],
+            ["left", "bottom"],
+            "layers are matched by name and by gate id",
+        )
+        harness.eq(
+            reopened._region_params["preview_filter"],
+            {"task_id": "g-1", "gate_id": "left"},
+            "the healed settings are kept in the module params",
+        )
+        harness.check(
+            not reopened._region_dirty,
+            "healing a stale reference does not mark the module modified",
+        )
+        harness.eq(preview["file"], first)
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.preview_refs_nearest", "L4", "region_table",
+    tags=("fast",),
+)
+def preview_refs_prefer_the_nearest_gating() -> None:
+    """A copied module uses its own Gating ancestor, not an older one."""
+    import json
+
+    project = harness.new_project("rt_preview_nearest", rows=40)
+    parquet = str(project.data_dir / "case.parquet")
+    for task_id, gate_id in (("g-old", "old"), ("g-new", "new")):
+        folder = project.path / "Module" / task_id
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "gates.json").write_text(
+            json.dumps({
+                "files": [parquet],
+                "gates": [
+                    {"id": "clean", "name": "Clean Area", "type": "split",
+                     "x": "FL1-A", "y": None, "x1": 0.0, "x2": 50.0,
+                     "parent": None},
+                    {"id": gate_id, "name": "CD8 T cells", "type": "rect",
+                     "pos": [1.0, 1.0], "size": [5.0, 5.0],
+                     "parent": "clean"},
+                ],
+                "per_file": {},
+            }),
+            encoding="utf-8",
+        )
+    region = harness.task_def(
+        "region_table", task_id="rt-2", name="Region (table)",
+        params={
+            "files": [parquet],
+            "preview_filter": {"task_id": "g-old", "gate_id": "clean"},
+            "preview_layers": [{
+                "task_id": "g-old", "gate_id": "old",
+                "name": "CD8 T cells", "color": [1, 2, 3],
+                "visible": True,
+            }],
+        },
+    )
+    new_gating = harness.task_def(
+        "gating", task_id="g-new", name="Gating new", children=[region]
+    )
+    old_gating = harness.task_def(
+        "gating", task_id="g-old", name="Gating old", children=[new_gating]
+    )
+    project.workflow["tasks"][0]["children"].append(old_gating)
+    project.save()
+
+    window = harness.new_window()
+    harness.open_project(window, project)
+    try:
+        window._open_module("rt-2", "region_table", "Region (table)")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        preview = page._region_preview
+        harness.eq(
+            preview["filter"], {"task_id": "g-new", "gate_id": "clean"},
+            "the filter follows the nearest Gating ancestor",
+        )
+        harness.eq(preview["layers"][0]["task_id"], "g-new")
+        harness.eq(
+            preview["layers"][0]["gate_id"], "new",
+            "the layer is re-bound to the refined gate",
+        )
+    finally:
+        harness.close_window(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

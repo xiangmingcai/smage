@@ -250,5 +250,66 @@ def gate_union() -> None:
         _close(window)
 
 
+@harness.case(
+    "mod.subsample.gate_refs_heal", "L4", "subsample", tags=("fast",)
+)
+def stale_gate_filters_are_healed() -> None:
+    """A copied Subsample gate filter follows the current Gating module."""
+    gating = harness.task_def(
+        "gating", task_id="g-1", name="Gating",
+        children=[harness.task_def(
+            "subsample", task_id="sub-1", name="Subsample",
+            params={
+                "files": [],
+                "gate_filters": [{
+                    "task_id": "g-old", "gate_id": "old-cd8",
+                    "name": "CD8 T cells",
+                }],
+            },
+        )],
+    )
+    project = harness.new_project(
+        "subsample_refs_heal", rows=100, tasks=[gating]
+    )
+    parquet = str(project.data_dir / "case.parquet")
+    folder = project.path / "Module" / "g-1"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "gates.json").write_text(
+        json.dumps({
+            "files": [parquet],
+            "gates": [{
+                "id": "cd8", "name": "CD8 T cells", "type": "rect",
+                "pos": [1.0, 1.0], "size": [5.0, 5.0], "parent": None,
+            }],
+            "per_file": {},
+        }),
+        encoding="utf-8",
+    )
+    sub = gating["children"][0]
+    sub["params"]["files"] = [parquet]
+    project.save()
+
+    window = harness.new_window()
+    harness.open_project(window, project)
+    try:
+        window._open_module("sub-1", "subsample", "Subsample")
+        harness.pump(450)
+        page = window.tabs.currentWidget()
+        harness.eq(
+            page._subs_params["gate_filters"],
+            [{
+                "task_id": "g-1", "gate_id": "cd8",
+                "name": "CD8 T cells",
+            }],
+            "the stale gate filter follows the current Gating module",
+        )
+        harness.check(
+            page._subs_dirty,
+            "a re-attached sampling gate is marked as unsaved",
+        )
+    finally:
+        _close(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

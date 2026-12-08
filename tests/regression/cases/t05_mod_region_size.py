@@ -1221,5 +1221,34 @@ def progressive_table_and_cancel() -> None:
         e2e.close_window(window)
 
 
+@harness.case(
+    "mod.region_size.copy_keys", "L4", "region_size", tags=("fast",)
+)
+def pasted_region_keys_follow_new_tasks() -> None:
+    """Region Size's task|region keys are remapped when a branch is pasted."""
+    from smage.data import gate_refs
+
+    params = {
+        "regions": ["gating-old|r1", "gating-keep|r2"],
+        "boolean_regions": [{
+            "first": "gating-old|r1",
+            "others": ["gating-keep|r2", "x|y"],
+        }],
+    }
+    gate_refs.remap_region_size_keys(
+        params, {"gating-old": "gating-new"}
+    )
+    harness.eq(
+        params["regions"], ["gating-new|r1", "gating-keep|r2"],
+    )
+    harness.eq(
+        params["boolean_regions"][0]["first"], "gating-new|r1"
+    )
+    harness.eq(
+        params["boolean_regions"][0]["others"],
+        ["gating-keep|r2", "x|y"],
+    )
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

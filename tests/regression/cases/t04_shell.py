@@ -300,6 +300,117 @@ def workflow_copy_paste() -> None:
         _close(window)
 
 
+@harness.case("shell.workflow.gate_refs_remap", "L5", "shell", tags=("fast",))
+def pasted_plots_follow_the_copied_gating() -> None:
+    """A pasted plot points its filter/layers at the pasted Gating task."""
+    import json
+
+    project = harness.new_project("shell_gate_refs", rows=40)
+    parquet = str(project.data_dir / "case.parquet")
+    folder = project.path / "Module" / "g-1"
+    folder.mkdir(parents=True, exist_ok=True)
+    gates = [
+        {"id": "clean", "name": "Clean Area", "type": "split",
+         "x": "FL1-A", "y": None, "x1": 0.0, "x2": 50.0, "parent": None},
+        {"id": "cd8", "name": "CD8 T cells", "type": "rect",
+         "pos": [1.0, 1.0], "size": [5.0, 5.0], "parent": "clean"},
+    ]
+    (folder / "gates.json").write_text(
+        json.dumps({
+            "files": [parquet], "gates": gates, "per_file": {},
+        }),
+        encoding="utf-8",
+    )
+    child_plots = {
+        "filter": {"task_id": "g-1", "gate_id": "clean"},
+        "layers": [{
+            "task_id": "g-1", "gate_id": "cd8",
+            "name": "CD8 T cells", "color": [1, 2, 3], "visible": True,
+        }],
+    }
+    region = harness.task_def(
+        "region_table", task_id="rt-1", name="Region (table)",
+        params={
+            "files": [parquet],
+            "preview_filter": dict(child_plots["filter"]),
+            "preview_layers": [dict(child_plots["layers"][0])],
+        },
+    )
+    figure = harness.task_def(
+        "figure", task_id="fig-1", name="Figure",
+        params={"plots": [{
+            "type": "scatter",
+            "filter": dict(child_plots["filter"]),
+            "layers": [dict(child_plots["layers"][0])],
+        }]},
+    )
+    gating = harness.task_def(
+        "gating", task_id="g-1", name="Gating",
+        children=[region, figure],
+    )
+    project.workflow["tasks"][0]["children"].append(gating)
+    project.workflow["tasks"][0].setdefault("params", {}).setdefault(
+        "processed", []
+    ).append({
+        "name": "case.fcs", "source": "", "parquet": parquet, "rows": 40,
+    })
+    project.save()
+
+    window = harness.new_window()
+    harness.open_project(window, project)
+    try:
+        # open_project reloads the project from disk: use the live copy so
+        # the pasted tasks are part of the window's workflow.
+        import_task = window.project.workflow["tasks"][0]
+        source = next(
+            child for child in import_task["children"]
+            if child["type"] == "gating"
+        )
+        window._copy_task(source, with_branch=True)
+        window._paste_task(import_task, with_branch=True)
+        pasted = import_task["children"][-1]
+        new_id = pasted["id"]
+        harness.check(new_id != "g-1", "the Gating copy gets a new id")
+
+        pasted_region = next(
+            child for child in pasted["children"]
+            if child["type"] == "region_table"
+        )
+        params = pasted_region["params"]
+        harness.eq(
+            params["preview_filter"],
+            {"task_id": new_id, "gate_id": "clean"},
+            "the Region (table) filter follows the copied Gating task",
+        )
+        harness.eq(params["preview_layers"][0]["task_id"], new_id)
+        harness.eq(params["preview_layers"][0]["gate_id"], "cd8")
+
+        pasted_figure = next(
+            child for child in pasted["children"]
+            if child["type"] == "figure"
+        )
+        plot = pasted_figure["params"]["plots"][0]
+        harness.eq(
+            plot["filter"],
+            {"task_id": new_id, "gate_id": "clean"},
+            "the Figure filter follows the copied Gating task",
+        )
+        harness.eq(plot["layers"][0]["task_id"], new_id)
+        harness.eq(plot["layers"][0]["gate_id"], "cd8")
+        harness.check(
+            all(
+                entry.get("task_id") != "g-1"
+                for entry in (
+                    [params["preview_filter"]] + params["preview_layers"]
+                    + [plot["filter"]] + plot["layers"]
+                )
+            ),
+            "no pasted plot still points at the source Gating task",
+        )
+    finally:
+        _close(window)
+
+
 @harness.case("shell.workflow.copy_files", "L5", "shell", tags=("fast",))
 def workflow_copy_file_selections() -> None:
     """Copy/paste keeps saved Data files selections, even across branches."""

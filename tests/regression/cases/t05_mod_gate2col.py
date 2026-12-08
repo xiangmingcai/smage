@@ -145,5 +145,58 @@ def validation() -> None:
         _close(window)
 
 
+@harness.case("mod.gate2col.copy_refs", "L4", "gate2col", tags=("fast",))
+def copied_rules_follow_the_new_gating() -> None:
+    """Pasted rules point at the copied Gating task and its rebuilt gates."""
+    window, _project, _page, _parquet = _open("gate2col_copy_refs")
+    try:
+        import_task = window.project.workflow["tasks"][0]
+        source = next(
+            child for child in import_task["children"]
+            if child["type"] == "gating"
+        )
+        # The rule UI records the original gate name for re-attachment.
+        source_rule = source["children"][0]["params"]["rules"][0]
+        source_rule["name"] = "In"
+        source_rule["_default"] = "In"
+        window._copy_task(source, with_branch=True)
+        window._paste_task(import_task, with_branch=True)
+        pasted = import_task["children"][-1]
+        new_id = pasted["id"]
+        pasted_rule = pasted["children"][0]["params"]["rules"][0]
+        harness.eq(
+            pasted_rule["gate_task"], new_id,
+            "the pasted rule follows the pasted Gating task",
+        )
+        harness.eq(pasted_rule["gate_id"], "in")
+
+        # Rebuild the gate tree: the gate keeps its name but gets a new id.
+        store_path = window.project.path / "Module" / new_id / "gates.json"
+        store = json.loads(store_path.read_text(encoding="utf-8"))
+        store["gates"][0]["id"] = "in-new"
+        store_path.write_text(json.dumps(store), encoding="utf-8")
+        # The module host caches gate stores; drop it to simulate the next
+        # session, which reads the rebuilt gate tree from disk.
+        window._gating_store_cache = {}
+
+        window._open_module(
+            pasted["children"][0]["id"], "gate2col", "Gate2Col"
+        )
+        harness.pump(400)
+        reopened = window.tabs.currentWidget()
+        healed = reopened._g2c_params["rules"][0]
+        harness.eq(healed["gate_task"], new_id)
+        harness.eq(
+            healed["gate_id"], "in-new",
+            "the rule is re-attached by gate name",
+        )
+        harness.check(
+            reopened._g2c_dirty,
+            "a re-attached rule is marked as unsaved",
+        )
+    finally:
+        _close(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

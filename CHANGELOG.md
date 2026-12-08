@@ -4,6 +4,29 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.9.8] — 2026-12-08
+
+### Fixed
+
+- Copied branches no longer keep using the **source Gating module's** gates.
+  A pasted Region (table) or Figure plot now re-attaches its preview filter
+  and overlay layers to the copied Gating task, and a rebuilt gate tree is
+  followed by gate name; references that no longer exist are dropped instead
+  of silently reading another branch.
+- **Gate2Col** rules follow the copied Gating task and are re-attached by gate
+  name when a gate tree is rebuilt; the module is marked unsaved when this
+  happens.
+- **Subsample** gate filters are remapped when a branch is pasted and healed on
+  open (the gate name is now stored with the filter), so sampling can no
+  longer silently use an older Gating module's gates. The module is marked
+  unsaved when a filter is re-attached.
+- **Region Size** rewrites its `task|region` keys when a branch is pasted and
+  re-attaches selections to the nearest upstream Region module on open, so a
+  copied report measures the copied Regions rather than the source branch.
+- The same applies to **Figure** plots (filter for every plot type, layers for
+  overlay) and to **Region (table)** previews in both Scatter and Overlay
+  modes.
+
 ## [0.9.7] — 2026-12-08
 
 ### Fixed

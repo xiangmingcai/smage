@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.9.7`; modules and
+> **Status:** early development. The current release is `0.9.8`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,15 +17,16 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.9.7
+## What's new in 0.9.8
 
-- Fixed a native Windows crash (`0x80010108`, `RPC_E_DISCONNECTED`) that
-  could abort the application in long sessions. Automatic cyclic garbage
-  collection is now disabled and runs only when the UI is idle, so it can
-  no longer finalise Qt objects inside a Figure render, an axis paint, a
-  Region load or a project save.
-- Native crash stacks are also written to the project's
-  `log/fault_<session>.log`.
+- Copied branches no longer keep using the **source Gating module's** gates:
+  Region (table) and Figure preview filters/overlay layers follow the pasted
+  Gating task, and a rebuilt gate tree is followed by gate name.
+- **Gate2Col** rules, **Subsample** gate filters and **Region Size** Region
+  selections are remapped when a branch is pasted and healed when the module
+  opens, so downstream results use the copied branch.
+- Region (table)'s Filter works for Scatter as well as Overlay; Figure's
+  Filter covers every plot type.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -69,7 +70,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.9.7 was released. Use a **Python 3.11** environment
+were current when Smage 0.9.8 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

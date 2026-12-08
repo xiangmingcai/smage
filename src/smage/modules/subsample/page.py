@@ -18,6 +18,7 @@ from smage.widgets.controls import (
 )
 from smage.widgets.resources import _lock_pixmap
 from smage.data import files as _data_files
+from smage.data import gate_refs as _data_gate_refs
 from smage.data import image_index as _data_image_index
 from smage.data import naming as _data_naming
 from smage.data import project_paths as _project_paths
@@ -457,6 +458,26 @@ def _subs_validate_filters(ctx, page) -> None:
     """Drop gates that are no longer available for every selected file."""
     filters = _subs_gate_filters(page)
     warning = ""
+    healed_changed = 0
+    healed = []
+    for entry in filters:
+        ref = _data_gate_refs.heal_gate_ref(
+            ctx, page._subs_task_id, entry
+        )
+        if ref is None:
+            healed_changed += 1
+            continue
+        if ref != entry:
+            healed_changed += 1
+        healed.append(ref)
+    if healed_changed:
+        filters = healed
+        page._subs_params["gate_filters"] = list(healed)
+        _subs_mark_dirty(ctx, page)
+        warning = (
+            f"Re-attached {healed_changed} selected gate(s) to the current "
+            "Gating module."
+        )
     if filters:
         valid = {
             (entry.get("task_id"), entry.get("gate_id"))

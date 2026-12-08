@@ -182,6 +182,79 @@ def _rs_boolean_invalid(page, definition, by_key) -> str:
     return ""
 
 
+def _rs_heal_region_keys(ctx, page) -> None:
+    """Re-attach selected Regions to the nearest upstream module.
+
+    A copied Region Size module keeps ``task_id|region_id`` keys from the
+    source branch; after the copy the old Region module may still be an
+    ancestor, so the keys remain "valid" but measure the wrong Region.  When
+    a nearer upstream module exposes a Region with the same name (or the
+    region id survived the copy), move the selection to it.  The selection is
+    kept in memory; Calculate then Save persists it.
+    """
+    if page._rs_locked or not page._rs_options:
+        return
+    rank = {
+        str(task.get("id")): index
+        for index, task in enumerate(
+            _data_files._task_chain(ctx, page._rs_task_id)
+        )
+    }
+
+    def region_name(item) -> str:
+        region = item.get("region") or {}
+        return str(region.get("name") or item.get("label") or "")
+
+    by_key = {item["key"]: item for item in page._rs_options}
+    by_name = {}
+    by_region = {}
+    for item in page._rs_options:
+        name = region_name(item)
+        if name:
+            by_name.setdefault(name, []).append(item)
+        region_id = str(item.get("region_id") or "")
+        if region_id:
+            by_region.setdefault(region_id, []).append(item)
+
+    def nearest(items):
+        return max(
+            items,
+            key=lambda item: rank.get(str(item.get("task_id")), -1),
+        )
+
+    mapping = {}
+    for key in page._rs_selected:
+        if key in by_key:
+            item = by_key[key]
+            old_rank = rank.get(str(item.get("task_id")), -1)
+            name = region_name(item)
+            candidates = [
+                cand for cand in by_name.get(name, [])
+                if rank.get(str(cand.get("task_id")), -1) > old_rank
+            ] if name else []
+            if candidates:
+                best = nearest(candidates)
+                if best["key"] != key:
+                    mapping[key] = best["key"]
+        else:
+            _task_id, _, region_id = key.partition("|")
+            candidates = by_region.get(region_id) or []
+            if candidates:
+                mapping[key] = nearest(candidates)["key"]
+    if not mapping:
+        return
+    page._rs_selected = [mapping.get(key, key) for key in page._rs_selected]
+    for boolean in page._rs_booleans:
+        boolean["first"] = mapping.get(
+            boolean.get("first"), boolean.get("first")
+        )
+        boolean["others"] = [
+            mapping.get(key, key) for key in boolean.get("others") or []
+        ]
+    page._rs_params["regions"] = list(page._rs_selected)
+    page._rs_params["boolean_regions"] = page._rs_booleans
+
+
 def _rs_mark_dirty(ctx, page) -> None:
     page._rs_dirty = True
     ctx._module_set_state(page, MODULE_STATE_MODIFIED)
@@ -352,6 +425,8 @@ def _build_region_size_page(ctx, name: str, task_def: dict,
     page._rs_selected = [str(key) for key in stored_regions or []]
     page._rs_booleans = _rs_boolean_regions(params)
     params["boolean_regions"] = page._rs_booleans
+    # A copied module can still point at the source branch's Regions.
+    _rs_heal_region_keys(ctx, page)
     page._rs_pending = None
     page._rs_log_lines = list(params.get("log") or [])
     page._rs_token = 0

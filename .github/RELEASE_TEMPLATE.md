@@ -2,12 +2,12 @@
 
 ## Highlights
 
-- Fixed a native Windows crash (`0x80010108`, `RPC_E_DISCONNECTED`) in long
-  sessions: automatic cyclic garbage collection is disabled and runs only
-  from an idle collector, so it can no longer finalise Qt objects inside a
-  Figure render, an axis paint, a Region load or a project save.
-- Native crash stacks are also written to the project's
-  `log/fault_<session>.log`.
+- Copied branches no longer keep using the **source Gating module's** gates:
+  Region (table) and Figure preview filters/overlay layers follow the pasted
+  Gating task, and a rebuilt gate tree is followed by gate name.
+- **Gate2Col** rules, **Subsample** gate filters and **Region Size** Region
+  selections are remapped when a branch is pasted and healed when the module
+  opens, so downstream results use the copied branch.
 
 ## Downloads
 

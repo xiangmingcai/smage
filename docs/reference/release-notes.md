@@ -3,6 +3,21 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.9.8 — 2026-12-08
+
+- Copied branches no longer keep using the **source Gating module's** gates.
+  Region (table) and Figure preview filters/overlay layers follow the pasted
+  Gating task, and a rebuilt gate tree is followed by gate name; unknown
+  references are dropped rather than reading another branch.
+- **Gate2Col** rules, **Subsample** gate filters and **Region Size**
+  `task|region` selections are remapped when a branch is pasted and healed
+  when the module is opened. Subsample and Gate2Col mark the module unsaved
+  when a reference is re-attached.
+- Region (table)'s **Filter** applies to Scatter as well as Overlay; Figure's
+  **Filter** applies to every plot type. Both are covered.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.9.7 — 2026-12-08
 
 - Fixed a native Windows crash (`0x80010108`, `RPC_E_DISCONNECTED`) in long

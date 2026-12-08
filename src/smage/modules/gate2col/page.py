@@ -42,6 +42,7 @@ import threading
 from smage.data import columns as _data_columns
 from smage.data import feature_outputs as _data_feature_outputs
 from smage.data import files as _data_files
+from smage.data import gate_refs as _data_gate_refs
 from smage.data import image_index as _data_image_index
 from smage.data import naming as _data_naming
 from smage.data import sampling as _data_sampling
@@ -119,6 +120,13 @@ def _build_gate2col_page(ctx, name: str, task_def: dict, locked: bool) -> QWidge
     layout.addWidget(content, 1)
 
     _g2c_refresh_files(ctx, page)
+    healed = _g2c_heal_rules(ctx, page)
+    if healed:
+        page._g2c_dirty = True
+        _g2c_log(
+            ctx, page,
+            f"Re-attached {healed} gate rule(s) to the current Gating module.",
+        )
     _g2c_update_save_btn(ctx, page)
     return page
 
@@ -513,6 +521,44 @@ def _g2c_rebuild_rules(ctx, page) -> None:
         warn.setVisible((rule.get("name") or "").strip() in dup_names)
 
     table.blockSignals(False)
+
+
+def _g2c_heal_rules(ctx, page) -> int:
+    """Re-attach rules to the module's own Gating chain.
+
+    A copied rule can reference the source Gating task, and a rebuilt gate
+    tree can replace gate ids.  Matching by gate name/id inside the current
+    chain keeps the conversion on the module's own gates instead of silently
+    reading another branch (or showing a missing rule).  Returns the number
+    of rules that changed.
+    """
+    changed = 0
+    for rule in page._g2c_params.get("rules") or []:
+        old_task = rule.get("gate_task")
+        old_gate = rule.get("gate_id")
+        if not old_task or not old_gate:
+            continue
+        ref = {
+            "task_id": old_task,
+            "gate_id": old_gate,
+            "name": str(rule.get("_default") or ""),
+        }
+        healed = _data_gate_refs.heal_gate_ref(
+            ctx, page._g2c_task_id, ref
+        )
+        if healed is None:
+            rule["gate_task"] = None
+            rule["gate_id"] = None
+            changed += 1
+            continue
+        if (
+            healed["task_id"] != old_task
+            or healed["gate_id"] != old_gate
+        ):
+            rule["gate_task"] = healed["task_id"]
+            rule["gate_id"] = healed["gate_id"]
+            changed += 1
+    return changed
 
 
 def _g2c_refresh_rules(ctx, page) -> None:

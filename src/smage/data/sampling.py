@@ -52,7 +52,12 @@ def _subsample_gate_filters(params) -> list:
         task_id = entry.get("task_id")
         gate_id = entry.get("gate_id")
         if task_id and gate_id:
-            out.append({"task_id": task_id, "gate_id": gate_id})
+            normalised = {"task_id": task_id, "gate_id": gate_id}
+            if entry.get("name"):
+                # Kept so a copied/refined Gating tree can be re-attached by
+                # gate name when its ids changed.
+                normalised["name"] = str(entry["name"])
+            out.append(normalised)
     return out
 
 
@@ -122,7 +127,11 @@ def _subsample_filter_options(ctx, task_id, files) -> list:
                 label = f"{label} ({count})"
             options.append((
                 label,
-                {"task_id": task.get("id"), "gate_id": gate_id},
+                {
+                    "task_id": task.get("id"),
+                    "gate_id": gate_id,
+                    "name": str(gate.get("name") or gate_id),
+                },
             ))
     return options
 

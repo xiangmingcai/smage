@@ -110,6 +110,7 @@ from pathlib import Path
 from uuid import uuid4
 from smage.data import columns as _data_columns
 from smage.data import files as _data_files
+from smage.data import gate_refs as _data_gate_refs
 from smage.data import sampling as _data_sampling
 from smage.data import stores as _data_stores
 from smage.data.workers import _ColumnSampleWorker, _FigureRasterWorker
@@ -728,6 +729,13 @@ def _build_figure_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
         pd_.setdefault("last_x", pd_.get("x"))
         pd_.setdefault("last_y", pd_.get("y"))
         pd_.setdefault("last_color_param", pd_.get("color_param"))
+        # A copied plot can point its filter/layers at the source Gating task
+        # (or a gate id that a rebuilt gate tree replaced): re-attach within
+        # this module's own chain instead of drawing another branch's gates.
+        if isinstance(pd_, dict):
+            _data_gate_refs.heal_gate_refs_in_plot(
+                ctx, page._fig_task_id, pd_
+            )
     page._fig_cards = []
     page._fig_scene = scene
     page._fig_view = canvas_view

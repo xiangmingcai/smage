@@ -73,6 +73,7 @@ from smage.core.scale_math import (
 )
 from smage.data import columns as _data_columns
 from smage.data import files as _data_files
+from smage.data import gate_refs as _data_gate_refs
 from smage.data import naming as _data_naming
 from smage.data import outputs as _data_outputs
 from smage.data import regions as _data_regions
@@ -563,6 +564,10 @@ def _build_region_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
             if isinstance(layer, dict)
         ],
     }
+    # A copied module can carry preview refs to the source Gating task, and
+    # a rebuilt gate tree can change gate ids: re-attach them to this
+    # module's own ancestors before the page is built.
+    _region_heal_preview_refs(ctx, page)
     if not page._region_preview["channel"]:
         page._region_preview["channel"] = _region_default_preview_channel(
             ctx, first, page._region_task_id, page._region_axes
@@ -1464,6 +1469,32 @@ def _region_fit_image(page) -> None:
         vb.enableAutoRange()
     except Exception:  # noqa: BLE001
         pass
+
+
+def _region_heal_preview_refs(ctx, page) -> None:
+    """Re-attach preview gate refs to this module's own Gating ancestors.
+
+    A copied module can reference the source Gating task, and a rebuilt gate
+    tree can change gate ids.  Resolve within the current chain (message:
+    task/gate, then gate name, then gate id) and drop what no longer exists,
+    instead of showing another branch's gates.  The healed settings are kept
+    in memory; they are written when the module is saved.
+    """
+    plot = {
+        "filter": page._region_preview.get("filter"),
+        "layers": page._region_preview.get("layers") or [],
+    }
+    if not _data_gate_refs.heal_gate_refs_in_plot(
+        ctx, page._region_task_id, plot
+    ):
+        return
+    page._region_preview["filter"] = plot.get("filter")
+    page._region_preview["layers"] = plot.get("layers") or []
+    params = page._region_params
+    params["preview_filter"] = page._region_preview["filter"]
+    params["preview_layers"] = [
+        dict(layer) for layer in page._region_preview["layers"]
+    ]
 
 
 def _region_sync_preview_params(ctx, page) -> None:
