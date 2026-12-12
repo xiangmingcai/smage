@@ -41,6 +41,14 @@ and displayed Min/Max are unchanged; the margin is applied to the view only.
 Histogram count axes follow the same rule, so their bottom edge is slightly
 below zero. Image plots keep their exact pixel extent.
 
+Changing appearance settings keeps the current zoom and pan: colour mode,
+colour parameter, palette, solid colour, point size, histogram bins, display
+toggles and image-layer colour/alpha/Min-Max re-render without moving the
+view. Only changing an axis parameter, the file, the plot type or an axis
+Min/Max/Auto re-fits the plot. The same rule applies to the previews of other
+modules that use the shared plot renderer (Calculation, Illumination, Scale,
+Segmentation and the Gating subset view).
+
 ## Random labels palette
 
 `Random labels` colours points and image pixels by the **value itself**

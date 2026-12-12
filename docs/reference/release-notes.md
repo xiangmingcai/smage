@@ -3,6 +3,26 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.10.3 — 2026-12-12
+
+- **Calculation** stays responsive with large files: numeric fields apply when
+  editing finishes (Enter, Tab or clicking away), scatter/histogram previews
+  draw a sampled pool, and a type switch rebuilds only its own row. Compare is
+  now the first type and the default for a new row.
+- **Calculation** Clip and Contrast fill their Min/Max from the first file and
+  mark them temporary; **Check min max** asks for confirmation and then checks
+  every file of the row.
+- **Calculation** row columns can be resized by dragging the header grips; the
+  **Parameters / New channel** boundary resizes Parameters (double-click
+  restores auto-fill), and header and rows stay aligned and scroll together.
+- Plots keep their zoom and pan when only the appearance changes — colour
+  mode/parameter, palette, point size, histogram bins, display toggles or
+  image-layer settings — in Figure and the shared previews (Calculation,
+  Illumination, Scale, Segmentation, Gating). Only an axis, file, type or
+  axis-range change re-fits the view.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.10.2 — 2026-12-12
 
 - **Calculation** gains a **Compare** row type: an exact numeric comparison

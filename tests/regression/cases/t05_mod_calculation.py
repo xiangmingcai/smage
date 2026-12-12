@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import harness  # noqa: E402
 import _e2e_helpers as e2e  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
 
 from smage.core.calculation import (  # noqa: E402
     _apply_calculation,
@@ -513,19 +514,25 @@ def page_preview() -> None:
         ctx = window._ctx
         _calc_page._calc_add_row(ctx, page)
         row = page._calc_rows[0]
+        # New rows start as Compare; switch this one to Clip so the data
+        # range is filled before the preview is checked.
+        combo = page._calc_row_widgets[row["id"]]._calc_type_combo
+        combo.setCurrentIndex(combo.findData("clip"))
+        harness.pump(150)
+        harness.eq(row["type"], "clip")
         harness.wait_for(
             lambda: row.get("min") is not None, timeout=15,
             message="the Clip data range",
         )
         harness.wait_for(
             lambda: getattr(page._calc_plot_widget, "_data_xmin", None)
-            is not None,
+            is not None
+            and page._calc_plot_widget._data_xmin >= row["min"] - 1e-6,
             timeout=15,
-            message="the scatter preview",
+            message="the clipped scatter preview",
         )
         harness.check(
-            page._calc_plot_widget._data_xmin >= row["min"] - 1e-6
-            and page._calc_plot_widget._data_xmax <= row["max"] + 1e-6,
+            page._calc_plot_widget._data_xmax <= row["max"] + 1e-6,
             "the preview plots the clipped channel",
         )
 
@@ -1341,6 +1348,306 @@ def page_compare_editor() -> None:
         harness.eq(editor._calc_op.currentData(), "ge")
         harness.check(abs(editor._calc_value.value() - 50.0) < 1e-9)
         harness.eq(len(editor.findChildren(QComboBox)), 2)
+    finally:
+        _close(window)
+
+
+@harness.case("calc.page.type_default", "L4", "calculation",
+              tags=("fast",))
+def page_type_default() -> None:
+    """New rows start as Compare, and Compare is the first dropdown item."""
+    project, parquet = _project_with_calculation("calc_type_default", [])
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["rows"] = []
+    project.save()
+
+    window = _open(project)
+    try:
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        ctx = window._ctx
+        _calc_page._calc_add_row(ctx, page)
+        row = page._calc_rows[0]
+        harness.eq(row["type"], "compare")
+        harness.eq(row.get("op"), "gt")
+        harness.eq(row.get("value"), 0.0)
+        harness.check(
+            bool(row.get("source")), "a new row picks a source automatically"
+        )
+        combo = page._calc_row_widgets[row["id"]]._calc_type_combo
+        harness.eq(combo.itemData(0), "compare")
+        harness.eq(combo.currentData(), "compare")
+    finally:
+        _close(window)
+
+
+@harness.case("calc.page.range_scope", "L4", "calculation", tags=("fast",))
+def page_range_scope() -> None:
+    """Clip uses the first file until Check min max is confirmed."""
+    import pandas as pd
+
+    project, first = _project_with_calculation("calc_range_scope", [])
+    second_frame = harness.base_frame(200, seed=7)
+    second_frame["FL1-A"] = second_frame["FL1-A"] + 10_000.0
+    second = e2e.add_parquet(project, "second", second_frame)
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["files"] = [first, second]
+    task["params"]["rows"] = []
+    project.save()
+
+    def column_range(path):
+        values = pd.read_parquet(path, columns=["FL1-A"])["FL1-A"]
+        values = pd.to_numeric(values, errors="coerce")
+        return float(values.min()), float(values.max())
+
+    first_range = column_range(first)
+    second_range = column_range(second)
+    harness.check(second_range[1] > first_range[1])
+
+    window = _open(project)
+    try:
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        ctx = window._ctx
+        _calc_page._calc_add_row(ctx, page)
+        row = page._calc_rows[0]
+        harness.eq(row["files"], [first, second])
+        combo = page._calc_row_widgets[row["id"]]._calc_type_combo
+        combo.setCurrentIndex(combo.findData("clip"))
+        harness.pump(150)
+        harness.wait_for(
+            lambda: row.get("min") is not None, timeout=15,
+            message="the first file's range",
+        )
+        harness.eq(row["min"], first_range[0])
+        harness.eq(row["max"], first_range[1])
+        harness.eq(row.get("range_scope"), "first")
+        editor = page._calc_row_widgets[row["id"]]._calc_editor
+        harness.contains(editor._calc_status.text(), "Temporary")
+
+        # Cancelling the confirmation keeps the temporary range.
+        with harness.patch_dialogs(
+            _calc_page, question=QMessageBox.StandardButton.No
+        ):
+            editor._calc_check_btn.click()
+        harness.pump(300)
+        harness.eq(row["max"], first_range[1])
+        harness.eq(row.get("range_scope"), "first")
+
+        # Confirming checks every file and widens Max to the second file.
+        with harness.patch_dialogs(
+            _calc_page, question=QMessageBox.StandardButton.Yes
+        ):
+            editor._calc_check_btn.click()
+        harness.wait_for(
+            lambda: row.get("range_scope") == "all"
+            and row.get("max") == second_range[1],
+            timeout=20,
+            message="the full min/max check",
+        )
+        harness.eq(row["min"], min(first_range[0], second_range[0]))
+        harness.contains(editor._calc_status.text(), "Checked all 2")
+    finally:
+        _close(window)
+
+
+@harness.case("calc.page.input_commit", "L4", "calculation",
+              tags=("fast",))
+def page_input_commit() -> None:
+    """Typing in a number field only applies when editing finishes."""
+    project, parquet = _project_with_calculation("calc_input_commit", [])
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["rows"] = []
+    project.save()
+
+    window = _open(project)
+    try:
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        ctx = window._ctx
+        _calc_page._calc_add_row(ctx, page)
+        row = page._calc_rows[0]
+        editor = page._calc_row_widgets[row["id"]]._calc_editor
+        spin = editor._calc_value
+        harness.check(not spin.keyboardTracking())
+        harness.wait_for(
+            lambda: not page._calc_preview_timer.isActive(), timeout=10,
+            message="the initial preview",
+        )
+
+        spin.lineEdit().setText("12.5")
+        harness.pump(350)
+        harness.eq(row["value"], 0.0, "typing applied the intermediate value")
+        harness.check(
+            not page._calc_preview_timer.isActive(),
+            "typing scheduled a preview",
+        )
+
+        spin.interpretText()
+        harness.pump(50)
+        harness.eq(row["value"], 12.5)
+    finally:
+        _close(window)
+
+
+@harness.case("calc.page.type_switch", "L4", "calculation", tags=("fast",))
+def page_type_switch_rebuilds_one_row() -> None:
+    """A type switch rebuilds only that row and reuses cached column lists."""
+    project, parquet = _project_with_calculation("calc_type_switch", [])
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["rows"] = []
+    project.save()
+
+    window = _open(project)
+    try:
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        ctx = window._ctx
+        _calc_page._calc_add_row(ctx, page)
+        first = page._calc_rows[0]
+        _calc_page._calc_add_row(ctx, page)
+        second = page._calc_rows[1]
+        first_widget = page._calc_row_widgets[first["id"]]
+        second_widget = page._calc_row_widgets[second["id"]]
+        harness.check(bool(page._calc_common_cache), "column lists are cached")
+
+        combo = first_widget._calc_type_combo
+        combo.setCurrentIndex(combo.findData("clip"))
+        harness.pump(250)
+        harness.eq(first["type"], "clip")
+        harness.check(
+            page._calc_row_widgets[first["id"]] is not first_widget,
+            "the edited row was rebuilt",
+        )
+        harness.check(
+            page._calc_row_widgets[second["id"]] is second_widget,
+            "an unrelated row was rebuilt too",
+        )
+    finally:
+        _close(window)
+
+
+@harness.case("calc.page.column_widths", "L4", "calculation",
+              tags=("fast",))
+def page_column_widths() -> None:
+    """The calculation columns can be widened and stay that way."""
+    project, parquet = _project_with_calculation("calc_col_widths", [])
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["rows"] = []
+    project.save()
+
+    window = _open(project)
+    try:
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        ctx = window._ctx
+        _calc_page._calc_add_row(ctx, page)
+        row = page._calc_rows[0]
+        harness.eq(page._calc_col_widths["name"], 136)
+        harness.eq(page._calc_col_widths["type"], 96)
+
+        _calc_page._calc_set_col_width(page, "name", 220)
+        harness.pump(50)
+        harness.eq(page._calc_header_labels["name"].width(), 220)
+        harness.eq(
+            page._calc_row_widgets[row["id"]]._calc_name_edit.width(), 220
+        )
+
+        # Widths are clamped and survive a row rebuild.
+        _calc_page._calc_set_col_width(page, "type", 10)
+        harness.eq(page._calc_col_widths["type"], 70)
+        _calc_page._calc_rebuild_rows(ctx, page, select_id=row["id"])
+        harness.pump(100)
+        widget = page._calc_row_widgets[row["id"]]
+        harness.eq(widget._calc_name_edit.width(), 220)
+        harness.eq(widget._calc_type_combo.width(), 70)
+        harness.eq(page._calc_header_labels["type"].width(), 70)
+
+        # The header columns sit above the row columns (the frame border can
+        # shift the first columns by a pixel or two).
+        header = {
+            key: label.mapTo(page, QPoint(0, 0)).x()
+            for key, label in page._calc_header_labels.items()
+        }
+        row_x = {
+            key: getattr(widget, attr).mapTo(page, QPoint(0, 0)).x()
+            for key, attr in _calc_page._COL_WIDTH_ATTRS.items()
+        }
+        for key, x in header.items():
+            harness.check(
+                abs(row_x[key] - x) <= 3,
+                f"{key}: header at {x}, row at {row_x[key]}",
+            )
+        # Resizing never makes the row controls overlap.
+        params = widget._calc_params_host
+        harness.check(
+            widget._calc_files_btn.geometry().right()
+            < params.geometry().left()
+            and params.geometry().right()
+            < widget._calc_name_edit.geometry().left(),
+            "row columns overlap after resizing",
+        )
+
+        # The Parameters/New channel boundary resizes Parameters itself.
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QApplication
+
+        handle = next(
+            item for item in page._calc_col_handles
+            if item._key == "params"
+        )
+        before_params = page._calc_params_header.width()
+        before_name = page._calc_col_widths["name"]
+        local = QPointF(handle.width() / 2.0, handle.height() / 2.0)
+        global_x = float(handle.mapToGlobal(local.toPoint()).x())
+
+        def drag(kind, x, buttons):
+            event = QMouseEvent(
+                kind, local, QPointF(x, 0.0),
+                Qt.MouseButton.LeftButton, buttons,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            QApplication.sendEvent(handle, event)
+
+        drag(QEvent.Type.MouseButtonPress, global_x,
+             Qt.MouseButton.LeftButton)
+        drag(QEvent.Type.MouseMove, global_x + 40.0,
+             Qt.MouseButton.LeftButton)
+        drag(QEvent.Type.MouseButtonRelease, global_x + 40.0,
+             Qt.MouseButton.NoButton)
+        harness.pump(150)
+        harness.check(
+            page._calc_params_header.width() >= before_params + 30,
+            f"the Parameters boundary did not widen Parameters: "
+            f"{page._calc_params_header.width()} vs {before_params}",
+        )
+        harness.eq(
+            page._calc_col_widths["name"], before_name,
+            "the Parameters boundary changed New channel instead",
+        )
+        harness.eq(
+            widget._calc_params_host.width(),
+            page._calc_params_header.width(),
+        )
+
+        # Double-clicking the boundary restores the auto-fill width.
+        double = QMouseEvent(
+            QEvent.Type.MouseButtonDblClick, local, QPointF(global_x, 0.0),
+            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QApplication.sendEvent(handle, double)
+        harness.pump(150)
+        harness.check(
+            page._calc_params_width is None,
+            "double-click did not restore automatic Parameters width",
+        )
     finally:
         _close(window)
 

@@ -2035,5 +2035,82 @@ def image_layer_alpha_and_widths() -> None:
         e2e.close_window(window)
 
 
+@harness.case("mod.figure.view_preserved", "L4", "figure", tags=("fast",))
+def view_preserved_on_display_changes() -> None:
+    """Colour/display changes keep the zoom; axis changes re-fit."""
+    window, _project, page = _open("figure_view_preserved")
+    try:
+        ctx = window._ctx
+        _figure_page._figure_add_plot(ctx, page, "scatter")
+        harness.pump(400)
+        plot = page._fig_plots[0]
+        widget = page._fig_cards[0].plot_widget()
+        harness.wait_for(
+            lambda: getattr(widget, "_data_xmin", None) is not None,
+            timeout=20, message="the scatter data",
+        )
+        view_box = widget.getPlotItem().getViewBox()
+
+        def zoom() -> None:
+            view_box.disableAutoRange()
+            view_box.setRange(xRange=(0.0, 1.0), yRange=(0.0, 1.0), padding=0)
+            harness.pump(100)
+
+        def assert_zoomed(label: str) -> None:
+            xr, yr = view_box.viewRange()
+            harness.check(
+                abs(xr[0]) < 1e-6 and abs(xr[1] - 1.0) < 1e-6
+                and abs(yr[0]) < 1e-6 and abs(yr[1] - 1.0) < 1e-6,
+                f"{label}: view reset to {xr} / {yr}",
+            )
+
+        zoom()
+        plot["color_mode"] = "solid"
+        _figure_page._figure_apply_change(ctx, page, 0, plot)
+        harness.pump(500)
+        assert_zoomed("colour mode")
+
+        plot["color_mode"] = "parameter"
+        plot["color_param"] = plot.get("y")
+        _figure_page._figure_apply_change(ctx, page, 0, plot)
+        harness.pump(500)
+        assert_zoomed("colour parameter")
+
+        # Switching an axis is a real change: the view is re-fitted.
+        plot["x"], plot["y"] = plot.get("y"), plot.get("x")
+        _figure_page._figure_apply_change(ctx, page, 0, plot)
+        harness.pump(500)
+        xr, _yr = view_box.viewRange()
+        harness.check(
+            abs(xr[0]) > 1e-6 or abs(xr[1] - 1.0) > 1e-6,
+            f"an axis change kept the old zoom: {xr}",
+        )
+
+        # Histogram: changing the bin count keeps the zoomed window.
+        _figure_page._figure_add_plot(ctx, page, "histogram")
+        harness.pump(400)
+        hist_plot = page._fig_plots[1]
+        hist_widget = page._fig_cards[1].plot_widget()
+        harness.wait_for(
+            lambda: getattr(hist_widget, "_data_xmin", None) is not None,
+            timeout=20, message="the histogram data",
+        )
+        hist_vb = hist_widget.getPlotItem().getViewBox()
+        hist_vb.disableAutoRange()
+        hist_vb.setRange(xRange=(0.0, 1.0), yRange=(0.0, 1.0), padding=0)
+        harness.pump(100)
+        hist_plot["bins"] = int(hist_plot.get("bins") or 20) + 7
+        _figure_page._figure_apply_change(ctx, page, 1, hist_plot)
+        harness.pump(500)
+        xr, yr = hist_vb.viewRange()
+        harness.check(
+            abs(xr[0]) < 1e-6 and abs(xr[1] - 1.0) < 1e-6
+            and abs(yr[0]) < 1e-6 and abs(yr[1] - 1.0) < 1e-6,
+            f"histogram bins reset the view: {xr} / {yr}",
+        )
+    finally:
+        _close(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

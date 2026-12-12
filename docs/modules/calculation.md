@@ -19,7 +19,7 @@ did not choose.
 
 | Column | Meaning |
 |---|---|
-| Type | Clip, Scale, Add, Boolean, Compare or Contrast. |
+| Type | Compare (the default for a new row), Clip, Scale, Add, Contrast or Boolean. |
 | Files | The files this row applies to. Defaults to every file selected on the left; a subset is allowed. |
 | Parameters | Channel inputs and the settings of the chosen type. |
 | New channel | The name of the produced channel. Names are filled automatically as `channel_1`, `channel_2`, … and must not collide with an existing column or another row. |
@@ -27,7 +27,12 @@ did not choose.
 
 Rows can be dragged by their handle. A row may reference only rows **above**
 it; a move or deletion that would break a dependency is refused with an
-explanation.
+explanation. Drag the grip between the **Type**, **Files**, **New channel**
+or **Visible** headers to resize that column. The grip on the **Parameters /
+New channel** boundary resizes **Parameters** itself; double-click it to
+return Parameters to filling the panel. The header and the rows stay aligned,
+and scroll together horizontally when the columns do not fit; Parameters is
+never narrower than the editor needs.
 
 When a row uses a channel produced by another row, its **Files** must be a
 subset of that row's files. This guarantees the referenced channel exists in
@@ -38,9 +43,12 @@ every file the row touches.
 ### Clip
 
 Forces every value below **Min** onto Min and every value above **Max** onto
-Max. The thresholds are first filled from the source channel's data range, so
-a new row starts as a no-op; edit them to clip. Minimum must be below
-maximum; negative thresholds are allowed.
+Max. The thresholds are first filled from the **first file's** data range, so
+a new row starts as a no-op and opening the module never scans every file.
+The status line marks those values as temporary. **Check min max** asks for
+confirmation and then checks the range over all files of the row (large files
+can take a while); **Cancel** keeps the first-file range. Edit a threshold to
+clip; minimum must be below maximum and negative thresholds are allowed.
 
 ### Scale
 
@@ -99,7 +107,9 @@ value:
 Missing values (NaN) fail every comparison and produce `0`. The equality test
 is exact — there is no tolerance, so `=` suits discrete values such as mask
 ids and label codes; for measurements use a range (`≥` / `<`). The output can
-feed a [Boolean](#boolean) row or any downstream module.
+feed a [Boolean](#boolean) row or any downstream module. A new row starts as
+Compare on the first common column, above 0; change the type in the row's
+first column.
 
 ### Contrast
 
@@ -108,10 +118,12 @@ to move it, right-click an interior anchor to remove it, and use **Reset to
 identity** to start over. The curve is interpolated with a cubic spline and is
 not required to be monotonic, so inverted curves are possible.
 
-The **input range** (Min/Max) is filled from the channel's global range over
-all files of the row. Editing it switches to manual; **Auto** and
-**Recompute** restore automatic filling. Values outside the range are clamped
-to its ends. The output uses the same units as the input.
+The **input range** (Min/Max) is filled from the **first file's** range and
+marked as temporary. Editing it switches to manual; **Auto** and
+**Recompute** restore the automatic filling (still from the first file).
+**Check min max** asks for confirmation and then checks the range over all
+files of the row. Values outside the range are clamped to its ends; the output
+uses the same units as the input.
 
 ## Preview
 
@@ -119,7 +131,10 @@ The right-hand panel shows the selected row's new channel as a scatter,
 histogram or image plot. Preview settings (file, axes, color, ranges and
 display toggles) work like the other plotting modules. Changing a row's
 parameters updates the preview automatically, and image plots are available
-only when the selected file is an image.
+only when the selected file is an image. Scatter and histogram previews draw
+a fixed sample of the file (like the Figure plots), so a parameter change does
+not read the whole file; numeric fields apply when you press Enter, Tab or
+click elsewhere, not while you are still typing.
 
 For an image preview, the axes are always the image's pixel coordinates
 **x** and **y**. **Color channel** only chooses which channel is painted and

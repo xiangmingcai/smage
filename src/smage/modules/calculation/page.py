@@ -15,9 +15,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from PySide6.QtCore import QMimeData, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QDrag
+from PySide6.QtGui import QColor, QDrag, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QAbstractSpinBox,
+    QApplication,
     QCheckBox,
     QFrame,
     QHBoxLayout,
@@ -52,12 +54,12 @@ from smage.widgets.plot import renderer as _widgets_plot_renderer
 from smage.widgets.resources import _drag_handle_pixmap, _lock_pixmap
 
 _TYPE_LABELS = [
+    ("Compare", "compare"),
     ("Clip", "clip"),
     ("Scale", "scale"),
     ("Add", "add"),
     ("Contrast", "contrast"),
     ("Boolean", "boolean"),
-    ("Compare", "compare"),
 ]
 
 _BOOLEAN_OPS = [
@@ -109,6 +111,21 @@ _COL_TYPE = 96
 _COL_FILES = 96
 _COL_NAME = 136
 _COL_VISIBLE = 56
+_COL_GRIP = 8
+_CALC_PARAMS_MIN = 120
+# Resizable columns: default width and the range a drag may produce.
+_COL_LIMITS = {
+    "type": (70, 400),
+    "files": (70, 400),
+    "name": (80, 400),
+    "visible": (40, 200),
+}
+_COL_WIDTH_ATTRS = {
+    "type": "_calc_type_combo",
+    "files": "_calc_files_btn",
+    "name": "_calc_name_edit",
+    "visible": "_calc_visible",
+}
 
 
 def _calc_available_files(ctx, task_id):
@@ -184,10 +201,23 @@ def _calc_row_files(page, row) -> list:
 
 
 def _calc_common_columns(ctx, page, files) -> list:
-    """Columns shared by every file in `files` (at this module's task)."""
+    """Columns shared by every file in `files` (at this module's task).
+
+    Enumerating columns of hundreds of files is not cheap, and the row
+    editors, the validation and the source dropdowns all ask for the same
+    intersections; cache them until the module (or the files) changes.
+    """
     files = [str(path) for path in (files or []) if path]
     if not files:
         return []
+    cache = getattr(page, "_calc_common_cache", None)
+    if cache is None:
+        cache = {}
+        page._calc_common_cache = cache
+    key = (tuple(files), int(getattr(ctx, "_stages_revision", 0)))
+    hit = cache.get(key)
+    if hit is not None:
+        return list(hit)
     common = None
     for path in files:
         columns = set(
@@ -196,7 +226,11 @@ def _calc_common_columns(ctx, page, files) -> list:
         common = columns if common is None else common & columns
         if not common:
             break
-    return sorted(common or ())
+    result = sorted(common or ())
+    if len(cache) > 64:
+        cache.clear()
+    cache[key] = result
+    return list(result)
 
 
 def _calc_source_items(ctx, page, index, base_columns):
@@ -401,20 +435,32 @@ def _calc_row_errors(ctx, page) -> dict:
 # ---------------------------------------------------------------------------
 
 class _CalcRangeWorker:
-    """Read a source channel over its files and return the global min/max."""
+    """Read a source channel over its files and return the global min/max.
+
+    ``scope="first"`` limits the work to the first file (the quick default),
+    ``scope="all"`` checks every file.  The caller confirms the latter first.
+    Only the newest request of a row is executed: switching the source again
+    must not leave a queue of obsolete whole-file reads behind.
+    """
 
     def __init__(self) -> None:
         self._jobs = queue.Queue()
         self._results = queue.Queue()
         self._stop = threading.Event()
+        self._latest = {}
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def request(self, token, ctx, task_id, files, source, extra_stages) -> None:
+    def request(self, token, ctx, task_id, files, source, extra_stages,
+                scope="first", job_key="") -> None:
+        self._latest[str(job_key)] = int(token)
         self._jobs.put((
             token, ctx, str(task_id or ""), tuple(files), str(source),
-            extra_stages,
+            extra_stages, str(scope), str(job_key),
         ))
+
+    def _current(self, job_key, token) -> bool:
+        return self._latest.get(str(job_key)) == int(token)
 
     def poll(self):
         out = []
@@ -425,6 +471,27 @@ class _CalcRangeWorker:
                 break
         return out
 
+    def _metadata_range(self, ctx, task_id, path, source, extra):
+        """Exact (min, max) from parquet metadata when no stage touches it."""
+        from smage.core.pipeline import _pipeline_touches
+        from smage.data.sampling import parquet_column_stats
+
+        if extra is not None:
+            return None
+        try:
+            stages = ctx._map_stages(task_id, path)
+        except Exception:  # noqa: BLE001 - fall back to reading the data
+            return None
+        if _pipeline_touches(stages, source):
+            return None
+        stats = parquet_column_stats(path, [source]).get(source)
+        if stats is None:
+            return None
+        low, high = float(stats[0]), float(stats[1])
+        if not (math.isfinite(low) and math.isfinite(high)):
+            return None
+        return low, high
+
     def _run(self) -> None:
         import numpy as np
 
@@ -433,26 +500,45 @@ class _CalcRangeWorker:
                 job = self._jobs.get(timeout=0.2)
             except queue.Empty:
                 continue
-            token, ctx, task_id, files, source, extra = job
+            token, ctx, task_id, files, source, extra, scope, job_key = job
+            if not self._current(job_key, token):
+                continue
+            if scope == "first":
+                files = files[:1]
+            total = len(files)
             low = float("inf")
             high = float("-inf")
             errors = []
             try:
-                for path in files:
-                    values = ctx._column_data(
-                        task_id, path, [source], extra_stages=extra
+                for done, path in enumerate(files, 1):
+                    if not self._current(job_key, token):
+                        break
+                    stats = self._metadata_range(
+                        ctx, task_id, path, source, extra
                     )
-                    array = values.get(source)
-                    if array is None:
-                        errors.append(path)
-                        continue
-                    array = np.asarray(array, dtype="float64")
-                    finite = np.isfinite(array)
-                    if finite.any():
-                        low = min(low, float(array[finite].min()))
-                        high = max(high, float(array[finite].max()))
+                    if stats is not None:
+                        low = min(low, stats[0])
+                        high = max(high, stats[1])
+                    else:
+                        values = ctx._column_data(
+                            task_id, path, [source], extra_stages=extra
+                        )
+                        array = values.get(source)
+                        if array is None:
+                            errors.append(path)
+                        else:
+                            array = np.asarray(array, dtype="float64")
+                            finite = np.isfinite(array)
+                            if finite.any():
+                                low = min(low, float(array[finite].min()))
+                                high = max(high, float(array[finite].max()))
+                    self._results.put(
+                        ("progress", job_key, token, done, total)
+                    )
             except Exception as exc:  # noqa: BLE001 - shown in the row
                 errors.append(str(exc))
+            if not self._current(job_key, token):
+                continue
             if not np.isfinite(low) or not np.isfinite(high):
                 low = high = None
             self._results.put((token, low, high, errors))
@@ -500,6 +586,193 @@ class _CalcDragHandle(QLabel):
         super().mouseReleaseEvent(event)
 
 
+def _calc_fixed_width(widths) -> int:
+    """Width used by everything except the Parameters column.
+
+    The header and every row share this item sequence:
+    handle | Type | grip | Files | grip | Parameters | grip | New channel |
+    grip | Visible | grip — with 6 px spacing between the eleven items and
+    6 px side margins.  The Parameters/New channel grip resizes New channel
+    from its left edge (dragging left widens it).
+    """
+    return (
+        12 + _COL_HANDLE + 5 * _COL_GRIP + 10 * 6
+        + sum(
+            int((widths or {}).get(key, 0))
+            for key in ("type", "files", "name", "visible")
+        )
+    )
+
+
+def _calc_params_min(page) -> int:
+    """Smallest Parameters width that still shows the row editors."""
+    minimum = _CALC_PARAMS_MIN
+    for widget in (getattr(page, "_calc_row_widgets", None) or {}).values():
+        host = getattr(widget, "_calc_params_host", None)
+        if host is None:
+            continue
+        try:
+            minimum = max(minimum, int(host.minimumSizeHint().width()))
+        except (RuntimeError, TypeError):
+            continue
+    return minimum
+
+
+def _calc_sync_column_geometry(page) -> None:
+    """Give the header and the rows the same Parameters width.
+
+    The header and the rows are separate layouts.  Letting the Parameters
+    section be a stretch label in one and an editor with its own minimum in
+    the other made the columns drift as soon as a width was dragged.  A
+    shared Parameters width (and a scroll-synced header for narrow panels)
+    keeps every column aligned.
+    """
+    if getattr(page, "_calc_syncing", False):
+        return
+    row_list = getattr(page, "_calc_row_list", None)
+    header = getattr(page, "_calc_header", None)
+    params_header = getattr(page, "_calc_params_header", None)
+    header_view = getattr(page, "_calc_header_view", None)
+    if row_list is None or header is None or params_header is None:
+        return
+    page._calc_syncing = True
+    try:
+        widths = page._calc_col_widths
+        fixed = _calc_fixed_width(widths)
+        viewport = int(row_list.viewport().width())
+        explicit = getattr(page, "_calc_params_width", None)
+        if explicit is None:
+            # Auto: fill the panel, never below the editor's minimum.
+            params = max(_calc_params_min(page), viewport - fixed)
+        else:
+            # The user dragged the Parameters boundary: keep that width.
+            params = max(_calc_params_min(page), int(explicit))
+        # The row frame draws a 1 px border on each side; the item widget
+        # must be two pixels wider than the header's column span.
+        content = fixed + params + 2
+        page._calc_content_width = content
+        params_header.setFixedWidth(params)
+        header.setFixedWidth(fixed + params)
+        for widget in (page._calc_row_widgets or {}).values():
+            host = getattr(widget, "_calc_params_host", None)
+            if host is not None:
+                host.setFixedWidth(params)
+        height = max(16, header.sizeHint().height())
+        header.setFixedHeight(height)
+        if header_view is not None:
+            header_view.setFixedHeight(height)
+        header.move(-int(row_list.horizontalScrollBar().value()), 0)
+        _calc_update_row_sizes(page)
+    finally:
+        page._calc_syncing = False
+
+
+def _calc_run_sync(page) -> None:
+    page._calc_sync_queued = False
+    _calc_sync_column_geometry(page)
+
+
+def _calc_request_sync(page) -> None:
+    if getattr(page, "_calc_sync_queued", False):
+        return
+    page._calc_sync_queued = True
+    QTimer.singleShot(0, lambda: _calc_run_sync(page))
+
+
+def _calc_set_params_width(page, width) -> None:
+    """Set the Parameters column explicitly; None restores auto-fill."""
+    page._calc_params_width = None if width is None else int(width)
+    _calc_request_sync(page)
+
+
+def _calc_set_col_width(page, key, width) -> None:
+    """Apply a column width to the header and every row widget."""
+    widths = getattr(page, "_calc_col_widths", None)
+    limits = _COL_LIMITS.get(key)
+    if widths is None or limits is None:
+        return
+    width = int(max(limits[0], min(limits[1], int(width))))
+    widths[key] = width
+    label = (getattr(page, "_calc_header_labels", None) or {}).get(key)
+    if label is not None and label.width() != width:
+        label.setFixedWidth(width)
+    attr = _COL_WIDTH_ATTRS.get(key)
+    if attr:
+        for widget in (page._calc_row_widgets or {}).values():
+            target = getattr(widget, attr, None)
+            if target is not None and target.width() != width:
+                target.setFixedWidth(width)
+    _calc_request_sync(page)
+
+
+class _CalcColHandle(QWidget):
+    """A header grip; dragging resizes the column next to it.
+
+    ``key="params"`` is the Parameters / New channel boundary: dragging it
+    changes the Parameters width directly (double-click restores auto-fill).
+    The other handles resize their fixed column.
+    """
+
+    def __init__(self, page, key, parent=None) -> None:
+        super().__init__(parent)
+        self._page = page
+        self._key = key
+        self._press_x = None
+        self._start_width = 0
+        self.setFixedWidth(_COL_GRIP)
+        self.setCursor(Qt.CursorShape.SplitHCursor)
+        self.setToolTip(
+            "Drag to resize the Parameters column "
+            "(double-click to fit the panel)"
+            if key == "params"
+            else "Drag to resize this column"
+        )
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt override
+        painter = QPainter(self)
+        painter.setPen(QPen(QColor("#c9d3de"), 1))
+        x = max(0, self.width() // 2)
+        painter.drawLine(x, 2, x, max(2, self.height() - 2))
+        painter.end()
+
+    def _current_width(self) -> int:
+        if self._key == "params":
+            label = getattr(self._page, "_calc_params_header", None)
+            width = int(label.width()) if label is not None else 0
+            return width or _CALC_PARAMS_MIN
+        return int(self._page._calc_col_widths.get(self._key, 0))
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press_x = float(event.globalPosition().x())
+            self._start_width = self._current_width()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._press_x is None:
+            return
+        delta = float(event.globalPosition().x()) - self._press_x
+        width = self._start_width + int(round(delta))
+        if self._key == "params":
+            _calc_set_params_width(self._page, width)
+        else:
+            _calc_set_col_width(self._page, self._key, width)
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        self._press_x = None
+        event.accept()
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if self._key == "params":
+            _calc_set_params_width(self._page, None)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+
 class _CalcRowList(QListWidget):
     """Row list that accepts drops from the drag handles."""
 
@@ -507,6 +780,7 @@ class _CalcRowList(QListWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self.on_resize = None
         self.setDragDropMode(QAbstractItemView.DragDropMode.DropOnly)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(False)
@@ -517,6 +791,11 @@ class _CalcRowList(QListWidget):
         self._indicator.setStyleSheet("background: #4285f4;")
         self._indicator.setFixedHeight(2)
         self._indicator.hide()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        if self.on_resize is not None:
+            self.on_resize()
 
     def _target_index(self, y: int) -> int:
         for index in range(self.count()):
@@ -653,6 +932,9 @@ def _calc_spin(value, default=0.0):
     spin = _NoWheelDoubleSpinBox()
     spin.setDecimals(3)
     spin.setRange(-1e12, 1e12)
+    # Commit typed text on Enter / focus-out only; every keystroke would
+    # otherwise re-render the preview on the whole file.
+    spin.setKeyboardTracking(False)
     try:
         spin.setValue(float(value))
     except (TypeError, ValueError):
@@ -727,7 +1009,7 @@ def _build_calculation_page(ctx, name: str, task_def: dict,
     rows = [row for row in rows if isinstance(row, dict)]
     for row in rows:
         row.setdefault("id", uuid4().hex)
-        row.setdefault("type", "clip")
+        row.setdefault("type", "compare")
         row.setdefault("visible", True)
         if row.get("type") == "add":
             # Older projects stored only the weighted terms.
@@ -741,12 +1023,28 @@ def _build_calculation_page(ctx, name: str, task_def: dict,
     page._calc_row_widgets = {}
     page._calc_updating = False
     page._calc_rebuilding = False
+    page._calc_common_cache = {}
+    page._calc_col_widths = {
+        "type": _COL_TYPE,
+        "files": _COL_FILES,
+        "name": _COL_NAME,
+        "visible": _COL_VISIBLE,
+    }
+    page._calc_header = None
+    page._calc_header_view = None
+    page._calc_params_header = None
+    page._calc_header_labels = {}
+    page._calc_col_handles = []
+    page._calc_content_width = 0
+    page._calc_params_width = None  # None = fill the panel
+    page._calc_sync_queued = False
+    page._calc_syncing = False
     page._calc_range_token = 0
     page._calc_range_pending = {}
     page._calc_range_worker = _CalcRangeWorker()
     page._calc_preview_timer = QTimer(page)
     page._calc_preview_timer.setSingleShot(True)
-    page._calc_preview_timer.setInterval(150)
+    page._calc_preview_timer.setInterval(250)
     page._calc_preview_timer.timeout.connect(
         lambda: _calc_render_preview(ctx, page)
     )
@@ -924,28 +1222,60 @@ def _calc_rows_panel(ctx, page) -> QWidget:
     lay.setSpacing(6)
     lay.addWidget(QLabel("<b>Calculation</b>"))
 
-    header = QWidget()
+    # The header lives inside a clipping view and scrolls with the rows, so
+    # a narrow panel (or wide columns) never desynchronises the columns.
+    header_view = QWidget()
+    header_view.setSizePolicy(
+        QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+    )
+    header = QWidget(header_view)
     h = QHBoxLayout(header)
     h.setContentsMargins(6, 0, 6, 0)
     h.setSpacing(6)
-    for text, width in (
-        ("", _COL_HANDLE), ("Type", _COL_TYPE), ("Files", _COL_FILES),
-    ):
+    handle_label = QLabel("")
+    handle_label.setFixedWidth(_COL_HANDLE)
+    h.addWidget(handle_label)
+    labels = {}
+    handles = []
+    for text, key in (("Type", "type"), ("Files", "files")):
         label = QLabel(text)
         label.setStyleSheet("font-weight: bold; color: #5a6673;")
-        label.setFixedWidth(width)
+        label.setFixedWidth(page._calc_col_widths.get(key, 0))
         h.addWidget(label)
+        labels[key] = label
+        handle = _CalcColHandle(page, key)
+        h.addWidget(handle)
+        handles.append(handle)
     params_label = QLabel("Parameters")
     params_label.setStyleSheet("font-weight: bold; color: #5a6673;")
-    h.addWidget(params_label, 1)
-    for text, width in (
-        ("New channel", _COL_NAME), ("Visible", _COL_VISIBLE)
-    ):
-        label = QLabel(text)
-        label.setStyleSheet("font-weight: bold; color: #5a6673;")
-        label.setFixedWidth(width)
-        h.addWidget(label)
-    lay.addWidget(header)
+    h.addWidget(params_label)
+    # New channel has a grip on both edges; the left one is the Parameters
+    # boundary and resizes Parameters, the right one resizes New channel.
+    params_handle = _CalcColHandle(page, "params")
+    h.addWidget(params_handle)
+    handles.append(params_handle)
+    label = QLabel("New channel")
+    label.setStyleSheet("font-weight: bold; color: #5a6673;")
+    label.setFixedWidth(page._calc_col_widths.get("name", 0))
+    h.addWidget(label)
+    labels["name"] = label
+    right_handle = _CalcColHandle(page, "name")
+    h.addWidget(right_handle)
+    handles.append(right_handle)
+    label = QLabel("Visible")
+    label.setStyleSheet("font-weight: bold; color: #5a6673;")
+    label.setFixedWidth(page._calc_col_widths.get("visible", 0))
+    h.addWidget(label)
+    labels["visible"] = label
+    visible_handle = _CalcColHandle(page, "visible")
+    h.addWidget(visible_handle)
+    handles.append(visible_handle)
+    page._calc_col_handles = handles
+    page._calc_header_view = header_view
+    page._calc_header = header
+    page._calc_header_labels = labels
+    page._calc_params_header = params_label
+    lay.addWidget(header_view)
 
     row_list = _CalcRowList()
     row_list.setStyleSheet(
@@ -959,6 +1289,18 @@ def _calc_rows_panel(ctx, page) -> QWidget:
     )
     lay.addWidget(row_list, 1)
     page._calc_row_list = row_list
+    row_list.on_resize = lambda: _calc_request_sync(page)
+    row_list.horizontalScrollBar().valueChanged.connect(
+        lambda value: page._calc_header.move(-int(value), 0)
+        if getattr(page, "_calc_header", None) is not None else None
+    )
+    row_list.verticalScrollBar().rangeChanged.connect(
+        lambda *_: _calc_request_sync(page)
+    )
+    row_list.horizontalScrollBar().rangeChanged.connect(
+        lambda *_: _calc_request_sync(page)
+    )
+    QTimer.singleShot(0, lambda: _calc_sync_column_geometry(page))
 
     buttons = QHBoxLayout()
     buttons.setSpacing(6)
@@ -1012,22 +1354,69 @@ def _calc_rebuild_rows(ctx, page, select_id=None) -> None:
     page._calc_rebuilding = False
     _calc_update_errors(ctx, page)
     _calc_update_row_selection(ctx, page)
+    _calc_request_sync(page)
 
 
-def _calc_update_row_sizes(ctx, page) -> None:
+def _calc_rebuild_row(ctx, page, row) -> None:
+    """Rebuild one row's widget in place (a type/source/term change).
+
+    Rebuilding every row made a simple type switch enumerate the columns of
+    every file of every row; the other rows' editors do not depend on this
+    row, so only this one is recreated.
+    """
+    row_list = getattr(page, "_calc_row_list", None)
+    row_id = str(row.get("id"))
+    if row_list is None:
+        _calc_rebuild_rows(ctx, page, select_id=row_id)
+        return
+    index = _calc_row_index(page, row_id)
+    if index < 0:
+        return
+    item = row_list.item(index)
+    if item is None:
+        return
+    page._calc_rebuilding = True
+    scroll = row_list.verticalScrollBar().value()
+    try:
+        widget = _calc_build_row(ctx, page, row, index)
+        item.setSizeHint(QSize(10, max(48, widget.sizeHint().height())))
+        row_list.setItemWidget(item, widget)
+        page._calc_row_widgets[row_id] = widget
+        row_list.verticalScrollBar().setValue(scroll)
+    finally:
+        page._calc_rebuilding = False
+    _calc_update_errors(ctx, page)
+    _calc_update_row_selection(ctx, page)
+    _calc_request_sync(page)
+
+
+def _calc_update_row_sizes(page) -> None:
     row_list = getattr(page, "_calc_row_list", None)
     if row_list is None:
         return
+    width = max(10, int(getattr(page, "_calc_content_width", 0) or 0))
     for index in range(row_list.count()):
         item = row_list.item(index)
         widget = row_list.itemWidget(item)
         if widget is not None:
-            item.setSizeHint(QSize(10, max(48, widget.sizeHint().height())))
+            item.setSizeHint(
+                QSize(width, max(48, widget.sizeHint().height()))
+            )
 
 
 def _calc_update_row_selection(ctx, page) -> None:
     for row_id, widget in (page._calc_row_widgets or {}).items():
         widget.set_selected(row_id == page._calc_selected_id)
+
+
+def _calc_grip_spacer() -> QWidget:
+    """An invisible spacer matching a header column grip."""
+    grip = QWidget()
+    grip.setFixedWidth(_COL_GRIP)
+    grip.setAttribute(
+        Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+    )
+    return grip
 
 
 def _calc_build_row(ctx, page, row, index) -> QWidget:
@@ -1045,18 +1434,21 @@ def _calc_build_row(ctx, page, row, index) -> QWidget:
     type_combo = _NoWheelComboBox()
     for label, value in _TYPE_LABELS:
         type_combo.addItem(label, value)
-    idx = type_combo.findData(row.get("type", "clip"))
+    idx = type_combo.findData(row.get("type", "compare"))
     type_combo.setCurrentIndex(max(0, idx))
-    type_combo.setFixedWidth(_COL_TYPE)
+    type_combo.setFixedWidth(
+        page._calc_col_widths.get("type", _COL_TYPE))
     type_combo.setEnabled(not page._calc_locked)
     type_combo.currentIndexChanged.connect(
         lambda _=0, r=row, c=type_combo:
             _calc_type_changed(ctx, page, r, c)
     )
     h.addWidget(type_combo)
+    h.addWidget(_calc_grip_spacer())
 
     files_btn = QPushButton("")
-    files_btn.setFixedWidth(_COL_FILES)
+    files_btn.setFixedWidth(
+        page._calc_col_widths.get("files", _COL_FILES))
     files_btn.setCursor(Qt.CursorShape.PointingHandCursor)
     files_btn.setToolTip("Choose which selected files this row applies to")
     files_btn.setEnabled(not page._calc_locked)
@@ -1064,8 +1456,10 @@ def _calc_build_row(ctx, page, row, index) -> QWidget:
         lambda _=False, r=row: _calc_choose_row_files(ctx, page, r)
     )
     h.addWidget(files_btn)
+    h.addWidget(_calc_grip_spacer())
 
     params_host = QWidget()
+    params_host.setFixedWidth(_CALC_PARAMS_MIN)
     params_lay = QVBoxLayout(params_host)
     params_lay.setContentsMargins(0, 0, 0, 0)
     params_lay.setSpacing(2)
@@ -1076,10 +1470,16 @@ def _calc_build_row(ctx, page, row, index) -> QWidget:
     error_label.setStyleSheet("color: #c0392b;")
     error_label.hide()
     params_lay.addWidget(error_label)
-    h.addWidget(params_host, 1)
+    # The Parameters width is set explicitly by the sync; any extra space the
+    # viewport gives the row is absorbed after the last column, never by the
+    # editor (so a user-dragged Parameters width stays put).
+    h.addWidget(params_host)
+    # Grip matching the header's Parameters/New channel boundary.
+    h.addWidget(_calc_grip_spacer())
 
     name_edit = QLineEdit(str(row.get("output") or ""))
-    name_edit.setFixedWidth(_COL_NAME)
+    name_edit.setFixedWidth(
+        page._calc_col_widths.get("name", _COL_NAME))
     name_edit.setPlaceholderText("new channel")
     name_edit.setEnabled(not page._calc_locked)
     name_edit.setToolTip("Name of the channel this row creates")
@@ -1090,9 +1490,11 @@ def _calc_build_row(ctx, page, row, index) -> QWidget:
         lambda: _calc_name_finished(ctx, page)
     )
     h.addWidget(name_edit)
+    h.addWidget(_calc_grip_spacer())
 
     visible = QCheckBox()
-    visible.setFixedWidth(_COL_VISIBLE)
+    visible.setFixedWidth(
+        page._calc_col_widths.get("visible", _COL_VISIBLE))
     visible.setChecked(bool(row.get("visible", True)))
     visible.setToolTip("Show this channel to downstream modules")
     visible.setEnabled(not page._calc_locked)
@@ -1100,6 +1502,9 @@ def _calc_build_row(ctx, page, row, index) -> QWidget:
         lambda checked, r=row: _calc_visible_changed(ctx, page, r, checked)
     )
     h.addWidget(visible)
+    h.addWidget(_calc_grip_spacer())
+    # Absorb any width the viewport adds beyond the configured content.
+    h.addStretch(1)
 
     frame._calc_type_combo = type_combo
     frame._calc_files_btn = files_btn
@@ -1130,7 +1535,7 @@ def _calc_refresh_files_btn(ctx, page, row, button) -> None:
 
 
 def _calc_build_editor(ctx, page, row, index) -> QWidget:
-    kind = row.get("type", "clip")
+    kind = row.get("type", "compare")
     if kind == "scale":
         return _calc_scale_editor(ctx, page, row, index)
     if kind == "add":
@@ -1146,7 +1551,11 @@ def _calc_build_editor(ctx, page, row, index) -> QWidget:
 
 def _calc_clip_editor(ctx, page, row, index) -> QWidget:
     host = QWidget()
-    h = QHBoxLayout(host)
+    v = QVBoxLayout(host)
+    v.setContentsMargins(0, 0, 0, 0)
+    v.setSpacing(2)
+    line = QWidget()
+    h = QHBoxLayout(line)
     h.setContentsMargins(0, 0, 0, 0)
     h.setSpacing(6)
     h.addWidget(QLabel("Channel"))
@@ -1177,9 +1586,38 @@ def _calc_clip_editor(ctx, page, row, index) -> QWidget:
         lambda value: _calc_clip_threshold(ctx, page, row, "max", value)
     )
     h.addWidget(high)
+    v.addWidget(line)
+    # The check covers every file of the row and may be slow, so it sits on
+    # its own line together with the range status.
+    actions = QHBoxLayout()
+    actions.setContentsMargins(0, 0, 0, 0)
+    actions.setSpacing(8)
+    check = QPushButton("Check min max")
+    check.setCursor(Qt.CursorShape.PointingHandCursor)
+    check.setEnabled(not page._calc_locked)
+    check.setToolTip(
+        "Check the range over every file of this row (may take a while)"
+    )
+    check.clicked.connect(
+        lambda _=False: _calc_check_min_max(ctx, page, row)
+    )
+    actions.addWidget(check)
+    status = QLabel("")
+    status.setStyleSheet("color: #8a94a6; font-size: 8pt;")
+    status.hide()
+    actions.addWidget(status, 1)
+    v.addLayout(actions)
     host._calc_source = combo
     host._calc_min = low
     host._calc_max = high
+    host._calc_check_btn = check
+    host._calc_status = status
+    # Show where the current values came from (temporary first-file range or
+    # a full check) when the row carries that state.
+    text = _calc_range_status_text(ctx, page, row)
+    if text:
+        status.setText(text)
+        status.show()
     return host
 
 
@@ -1210,6 +1648,7 @@ def _calc_scale_editor(ctx, page, row, index) -> QWidget:
     cofactor = _NoWheelDoubleSpinBox()
     cofactor.setDecimals(3)
     cofactor.setRange(0.001, 1_000_000.0)
+    cofactor.setKeyboardTracking(False)
     try:
         cofactor.setValue(float(row.get("cofactor") or 5.0))
     except (TypeError, ValueError):
@@ -1254,6 +1693,7 @@ def _calc_add_editor(ctx, page, row, index) -> QWidget:
         weight = _NoWheelDoubleSpinBox()
         weight.setDecimals(3)
         weight.setRange(-1e12, 1e12)
+        weight.setKeyboardTracking(False)
         try:
             weight.setValue(float(term.get("weight", 1.0)))
         except (TypeError, ValueError):
@@ -1301,6 +1741,7 @@ def _calc_add_editor(ctx, page, row, index) -> QWidget:
     constant = _NoWheelDoubleSpinBox()
     constant.setDecimals(3)
     constant.setRange(-1e12, 1e12)
+    constant.setKeyboardTracking(False)
     try:
         constant.setValue(float(row.get("constant") or 0.0))
     except (TypeError, ValueError):
@@ -1471,7 +1912,17 @@ def _calc_contrast_editor(ctx, page, row, index) -> QWidget:
     recompute = QPushButton("Recompute")
     recompute.setCursor(Qt.CursorShape.PointingHandCursor)
     recompute.setEnabled(not page._calc_locked)
+    recompute.setToolTip("Recalculate the input range from the first file")
     top.addWidget(recompute)
+    check = QPushButton("Check min max")
+    check.setCursor(Qt.CursorShape.PointingHandCursor)
+    check.setEnabled(not page._calc_locked)
+    check.setToolTip(
+        "Check the range over every file of this row (may take a while)"
+    )
+    check.clicked.connect(
+        lambda _=False: _calc_check_min_max(ctx, page, row)
+    )
     v.addLayout(top)
 
     domain_row = QHBoxLayout()
@@ -1508,15 +1959,20 @@ def _calc_contrast_editor(ctx, page, row, index) -> QWidget:
     reset.clicked.connect(curve.reset_identity)
     v.addWidget(reset, 0, Qt.AlignmentFlag.AlignLeft)
 
+    actions = QHBoxLayout()
+    actions.setContentsMargins(0, 0, 0, 0)
+    actions.setSpacing(8)
+    actions.addWidget(check)
     status = QLabel("")
     status.setStyleSheet("color: #8a94a6; font-size: 8pt;")
     status.hide()
-    v.addWidget(status)
+    actions.addWidget(status, 1)
+    v.addLayout(actions)
 
     def on_auto(checked):
         domain["auto"] = bool(checked)
         if checked:
-            _calc_schedule_range(ctx, page, row)
+            _calc_schedule_range(ctx, page, row, scope="first")
         _calc_changed(ctx, page, row)
 
     auto.toggled.connect(on_auto)
@@ -1528,7 +1984,12 @@ def _calc_contrast_editor(ctx, page, row, index) -> QWidget:
     host._calc_domain_max = high
     host._calc_domain_auto = auto
     host._calc_curve = curve
+    host._calc_check_btn = check
     host._calc_status = status
+    text = _calc_range_status_text(ctx, page, row)
+    if text:
+        status.setText(text)
+        status.show()
     return host
 
 
@@ -1546,7 +2007,7 @@ def _calc_changed(ctx, page, row, rebuild: bool = False) -> None:
 
 
 def _calc_type_changed(ctx, page, row, combo) -> None:
-    kind = combo.currentData() or "clip"
+    kind = combo.currentData() or "compare"
     if kind == row.get("type"):
         return
     row["type"] = kind
@@ -1593,9 +2054,9 @@ def _calc_type_changed(ctx, page, row, combo) -> None:
         if row.get("auto_range", True):
             row["min"] = None
             row["max"] = None
-    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
+    _calc_rebuild_row(ctx, page, row)
     if kind in ("clip", "contrast"):
-        _calc_schedule_range(ctx, page, row)
+        _calc_schedule_range(ctx, page, row, scope="first")
     _calc_changed(ctx, page, row)
 
 
@@ -1612,8 +2073,8 @@ def _calc_source_changed(ctx, page, row, combo, index) -> None:
         domain["auto"] = True
         domain["min"] = None
         domain["max"] = None
-    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
-    _calc_schedule_range(ctx, page, row)
+    _calc_rebuild_row(ctx, page, row)
+    _calc_schedule_range(ctx, page, row, scope="first")
     _calc_changed(ctx, page, row)
 
 
@@ -1622,6 +2083,8 @@ def _calc_clip_threshold(ctx, page, row, key, value) -> None:
         return
     row[key] = float(value)
     row["auto_range"] = False
+    row["range_scope"] = "manual"
+    _calc_show_range_status(ctx, page, row)
     _calc_changed(ctx, page, row)
 
 
@@ -1670,13 +2133,13 @@ def _calc_term_source(ctx, page, row, term, combo) -> None:
 
 def _calc_add_term(ctx, page, row) -> None:
     row.setdefault("terms", []).append({"weight": 1.0, "source": None})
-    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
+    _calc_rebuild_row(ctx, page, row)
     _calc_changed(ctx, page, row)
 
 
 def _calc_boolean_add_term(ctx, page, row) -> None:
     row.setdefault("terms", []).append({"source": None})
-    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
+    _calc_rebuild_row(ctx, page, row)
     _calc_changed(ctx, page, row)
 
 
@@ -1688,7 +2151,7 @@ def _calc_boolean_remove_term(ctx, page, row, term) -> None:
         terms.remove(term)
     except ValueError:
         return
-    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
+    _calc_rebuild_row(ctx, page, row)
     _calc_changed(ctx, page, row)
 
 
@@ -1704,7 +2167,7 @@ def _calc_boolean_op_changed(ctx, page, row, combo) -> None:
         terms.append({"source": None})
     if fixed is not None:
         del terms[fixed:]
-    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
+    _calc_rebuild_row(ctx, page, row)
     _calc_changed(ctx, page, row)
 
 
@@ -1716,7 +2179,7 @@ def _calc_remove_term(ctx, page, row, term) -> None:
         terms.remove(term)
     except ValueError:
         return
-    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
+    _calc_rebuild_row(ctx, page, row)
     _calc_changed(ctx, page, row)
 
 
@@ -1726,6 +2189,7 @@ def _calc_domain_changed(ctx, page, row, key, value) -> None:
     domain = row.setdefault("domain", {})
     domain[key] = float(value)
     domain["auto"] = False
+    row["range_scope"] = "manual"
     widget = page._calc_row_widgets.get(str(row.get("id")))
     if widget is not None:
         auto = getattr(widget._calc_editor, "_calc_domain_auto", None)
@@ -1733,6 +2197,7 @@ def _calc_domain_changed(ctx, page, row, key, value) -> None:
             auto.blockSignals(True)
             auto.setChecked(False)
             auto.blockSignals(False)
+    _calc_show_range_status(ctx, page, row)
     _calc_changed(ctx, page, row)
 
 
@@ -1794,7 +2259,7 @@ def _calc_choose_row_files(ctx, page, row) -> None:
         domain["min"] = None
         domain["max"] = None
     _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
-    _calc_schedule_range(ctx, page, row)
+    _calc_schedule_range(ctx, page, row, scope="first")
     _calc_changed(ctx, page, row)
 
 
@@ -1812,21 +2277,21 @@ def _calc_add_row(ctx, page) -> None:
     source = {"column": columns[0]} if columns else None
     row = {
         "id": uuid4().hex,
-        "type": "clip",
+        # Compare is the most common starting point; clipping, scaling and
+        # the other transforms are one dropdown pick away.
+        "type": "compare",
         "files": list(page._calc_files),
         "output": _calc_next_name(ctx, page),
         "visible": True,
         "source": source,
-        "min": None,
-        "max": None,
-        "auto_range": True,
+        "op": "gt",
+        "value": 0.0,
     }
     page._calc_rows.append(row)
     page._calc_task_def.setdefault("params", {})["rows"] = page._calc_rows
     page._calc_selected_id = row["id"]
     _calc_rebuild_rows(ctx, page, select_id=row["id"])
     _calc_mark_dirty(ctx, page)
-    _calc_schedule_range(ctx, page, row)
     _calc_select_row(ctx, page, row["id"], force=True)
 
 
@@ -1987,7 +2452,6 @@ def _calc_select_row(ctx, page, row_id, force: bool = False) -> None:
     if preview.get("file"):
         _calc_rebuild_settings(ctx, page)
         _calc_render_preview(ctx, page)
-    _calc_schedule_range(ctx, page, row)
 
 
 def _calc_other_column(columns, exclude) -> str | None:
@@ -2049,12 +2513,41 @@ def _calc_update_errors(ctx, page) -> None:
         )
     else:
         page._calc_error_label.setText("")
-    _calc_update_row_sizes(ctx, page)
+    _calc_update_row_sizes(page)
 
 
 # ---------------------------------------------------------------------------
 # Range computation
 # ---------------------------------------------------------------------------
+
+def _calc_editor_status(page, row):
+    widget = page._calc_row_widgets.get(str(row.get("id")))
+    editor = getattr(widget, "_calc_editor", None)
+    return getattr(editor, "_calc_status", None)
+
+
+def _calc_range_status_text(ctx, page, row) -> str:
+    scope = row.get("range_scope")
+    files = _calc_row_files(page, row)
+    if scope == "first" and files:
+        name = _calc_file_name(ctx, files[0], page._calc_task_id)
+        return f"Temporary: range from {name}."
+    if scope == "all" and files:
+        return f"Checked all {len(files)} file(s)."
+    return ""
+
+
+def _calc_show_range_status(ctx, page, row, text=None) -> None:
+    status = _calc_editor_status(page, row)
+    if status is None:
+        return
+    if text is None:
+        text = _calc_range_status_text(ctx, page, row)
+    status.setText(text)
+    status.setVisible(bool(text))
+    # The status line changes the row height when it appears or disappears.
+    _calc_update_row_sizes(page)
+
 
 def _calc_schedule_ranges(ctx, page) -> None:
     for row in page._calc_rows:
@@ -2070,14 +2563,20 @@ def _calc_schedule_ranges(ctx, page) -> None:
             )
         )
         if needs:
-            _calc_schedule_range(ctx, page, row)
+            _calc_schedule_range(ctx, page, row, scope="first")
 
 
 def _calc_schedule_initial_ranges(ctx, page) -> None:
     _calc_schedule_ranges(ctx, page)
 
 
-def _calc_schedule_range(ctx, page, row) -> None:
+def _calc_schedule_range(ctx, page, row, scope="first") -> None:
+    """Ask for the row's data range.
+
+    ``scope="first"`` reads one file only and fills a temporary range;
+    ``scope="all"`` checks every file of the row (the Check min max button,
+    after the user confirms).
+    """
     if page._calc_locked or not page._calc_rows:
         return
     if row.get("type") not in ("clip", "contrast"):
@@ -2102,21 +2601,59 @@ def _calc_schedule_range(ctx, page, row) -> None:
     else:
         return
 
+    row_id = str(row.get("id"))
+    row["range_scope"] = "first" if scope == "first" else "all"
     page._calc_range_token += 1
     token = page._calc_range_token
-    page._calc_range_pending[str(row.get("id"))] = token
-    widget = page._calc_row_widgets.get(str(row.get("id")))
-    status = None
-    if widget is not None:
-        status = getattr(widget._calc_editor, "_calc_status", None)
-    if status is not None:
-        status.setText("Computing data range…")
-        status.show()
+    page._calc_range_pending[row_id] = token
+    if scope == "first":
+        text = "Computing the first file's range…"
+    else:
+        text = f"Checking all {len(files)} file(s)…"
+    _calc_show_range_status(ctx, page, row, text)
     page._calc_range_worker.request(
-        token, ctx, page._calc_task_id, files, source_name, extra
+        token, ctx, page._calc_task_id, files, source_name, extra,
+        scope=scope, job_key=row_id,
     )
     if not page._calc_range_timer.isActive():
         page._calc_range_timer.start()
+
+
+def _calc_check_min_max(ctx, page, row) -> None:
+    """Check the range over every file of the row, after a confirmation."""
+    if page._calc_locked:
+        return
+    files = _calc_row_files(page, row)
+    if not files:
+        QMessageBox.information(
+            ctx.host, "Check min max",
+            "This row has no files to check.",
+        )
+        return
+    if len(files) > 1:
+        reply = QMessageBox.question(
+            ctx.host, "Check min max",
+            f"Check the data range over all {len(files)} file(s) of "
+            f"'{row.get('output') or 'this row'}'?\n\n"
+            "Large files can make this take a long time.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+    if row.get("type") == "clip":
+        row["auto_range"] = True
+    else:
+        row.setdefault("domain", {})["auto"] = True
+        widget = page._calc_row_widgets.get(str(row.get("id")))
+        auto = getattr(
+            getattr(widget, "_calc_editor", None), "_calc_domain_auto", None
+        )
+        if auto is not None:
+            auto.blockSignals(True)
+            auto.setChecked(True)
+            auto.blockSignals(False)
+    _calc_schedule_range(ctx, page, row, scope="all")
 
 
 def _calc_poll_ranges(ctx, page) -> None:
@@ -2126,7 +2663,21 @@ def _calc_poll_ranges(ctx, page) -> None:
             page._calc_range_timer.stop()
         return
     changed = False
-    for token, low, high, errors in results:
+    for entry in results:
+        if entry and entry[0] == "progress":
+            _kind, job_key, token, done, total = entry
+            if page._calc_range_pending.get(job_key) != token:
+                continue
+            row = _calc_row_by_id(page, job_key)
+            if row is None:
+                continue
+            if row.get("range_scope") == "all":
+                text = f"Checking all {total} file(s)… {done}/{total}"
+            else:
+                text = "Computing the first file's range…"
+            _calc_show_range_status(ctx, page, row, text)
+            continue
+        token, low, high, errors = entry
         row_id = next(
             (
                 rid for rid, value in page._calc_range_pending.items()
@@ -2148,16 +2699,15 @@ def _calc_poll_ranges(ctx, page) -> None:
             if status is not None:
                 status.setText("Could not compute the data range.")
                 status.show()
+            row["range_scope"] = ""
             continue
         if row.get("type") == "clip" and not row.get("auto_range", True):
-            if status is not None:
-                status.hide()
+            _calc_show_range_status(ctx, page, row)
             continue
         if row.get("type") == "contrast" and not (
             row.get("domain") or {}
         ).get("auto", True):
-            if status is not None:
-                status.hide()
+            _calc_show_range_status(ctx, page, row)
             continue
         if high <= low:
             high = low + 1.0
@@ -2171,8 +2721,10 @@ def _calc_poll_ranges(ctx, page) -> None:
             # Recomputing the range on open finds exactly the saved values:
             # nothing changed, so the module must stay unmodified (otherwise
             # closing it would ask to discard changes the user never made).
-            if status is not None:
-                status.hide()
+            # An explicit full check still records its scope.
+            _calc_show_range_status(ctx, page, row)
+            if row.get("range_scope") == "all":
+                changed = True
             continue
         page._calc_updating = True
         try:
@@ -2202,10 +2754,15 @@ def _calc_poll_ranges(ctx, page) -> None:
                         spin.blockSignals(True)
                         spin.setValue(float(high))
                         spin.blockSignals(False)
-                    if status is not None:
-                        status.hide()
         finally:
             page._calc_updating = False
+        note = _calc_range_status_text(ctx, page, row)
+        if errors and row.get("range_scope") == "all":
+            note = (
+                f"{note} {len(errors)} file(s) could not be read."
+                if note else f"{len(errors)} file(s) could not be read."
+            )
+        _calc_show_range_status(ctx, page, row, note)
         changed = True
     if changed:
         _calc_mark_dirty(ctx, page)
@@ -2221,7 +2778,7 @@ def _calc_recompute_domain(ctx, page, row, auto_check) -> None:
     auto_check.blockSignals(True)
     auto_check.setChecked(True)
     auto_check.blockSignals(False)
-    _calc_schedule_range(ctx, page, row)
+    _calc_schedule_range(ctx, page, row, scope="first")
     _calc_changed(ctx, page, row)
 
 
@@ -2581,6 +3138,11 @@ def _calc_render_preview(ctx, page) -> None:
 # ---------------------------------------------------------------------------
 
 def _calc_save_now(ctx, page) -> None:
+    # A number typed but not confirmed with Enter still sits in the spin
+    # box's line edit; commit it before validating and saving.
+    focus = QApplication.focusWidget()
+    if isinstance(focus, QAbstractSpinBox):
+        focus.interpretText()
     errors = _calc_row_errors(ctx, page)
     if not page._calc_files:
         QMessageBox.warning(

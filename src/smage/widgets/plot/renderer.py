@@ -16,7 +16,8 @@ from smage.core.formatting import _format_level, _round_level
 from smage.core.gc_guard import _defer_gc
 from smage.core.image_ops import _RAW_MAX_PIXELS, _pool_mask
 from smage.core.pipeline import (
-    _evaluate_stages, _pipeline_touches, _rename_applies, _stages_after,
+    _evaluate_stages, _pipeline_dependencies, _pipeline_touches,
+    _rename_applies, _stages_after,
 )
 from smage.core.sampling import _stable_sample_selection
 from smage.core.scale_math import (
@@ -280,6 +281,79 @@ def _figure_axis_scale_configs(ctx, task_id, parquet_path, column, column_transf
     if not column_transforms:
         cache[cache_key] = result
     return list(result)
+
+
+def _figure_axis_signature(plot_dict: dict):
+    """Everything that determines the plotted axes (and therefore the view).
+
+    Colour, palette, point size, bins and image-layer settings are absent on
+    purpose: changing them must not reset a zoomed/panned view.
+    """
+    def range_channel(axis):
+        channel = plot_dict.get(f"{axis}_range_channel")
+        # The settings panel fills this from the axis automatically; treat
+        # that as "no dedicated channel" so a later settings rebuild does
+        # not look like an axis change.
+        return None if channel == plot_dict.get(axis) else channel
+
+    try:
+        return (
+            plot_dict.get("type"), plot_dict.get("file"),
+            plot_dict.get("x"), plot_dict.get("y"),
+            plot_dict.get("xmin"), plot_dict.get("xmax"),
+            plot_dict.get("ymin"), plot_dict.get("ymax"),
+            plot_dict.get("x_range_mode"), plot_dict.get("y_range_mode"),
+            range_channel("x"), range_channel("y"),
+        )
+    except AttributeError:
+        return None
+
+
+def _figure_keep_view(render_fn):
+    """Keep the current ViewBox when a redraw does not change the axes.
+
+    Settings changes (colour mode/parameter, palette, bins, layer opacity,
+    display toggles, …) re-render a plot that the user may already have
+    zoomed or panned.  The axis signature decides whether the view belongs to
+    the same axes: if so, the range is saved before the render and restored
+    afterwards.  Axis/file/type/range changes keep the normal fit.
+
+    A render only updates the stored signature when it actually completed
+    (``_fig_render_ok``); a transient "Loading data…" pass therefore keeps
+    the old view for the asynchronous redraw that follows.
+    """
+    def wrapper(ctx, plot_dict, plot_widget, *args, **kwargs):
+        signature = _figure_axis_signature(plot_dict)
+        previous = getattr(plot_widget, "_fig_axis_sig", None)
+        preserve = previous is not None and previous == signature
+        saved = None
+        view_box = None
+        try:
+            view_box = plot_widget.getPlotItem().getViewBox()
+        except Exception:  # noqa: BLE001 - a non-plot widget
+            view_box = None
+        if preserve and view_box is not None:
+            try:
+                saved = view_box.viewRange()
+            except Exception:  # noqa: BLE001
+                saved = None
+        plot_widget._fig_render_ok = False
+        try:
+            return render_fn(ctx, plot_dict, plot_widget, *args, **kwargs)
+        finally:
+            if preserve and saved is not None and view_box is not None:
+                try:
+                    view_box.disableAutoRange()
+                    view_box.setRange(
+                        xRange=(float(saved[0][0]), float(saved[0][1])),
+                        yRange=(float(saved[1][0]), float(saved[1][1])),
+                        padding=0,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+            if bool(getattr(plot_widget, "_fig_render_ok", False)):
+                plot_widget._fig_axis_sig = signature
+    return wrapper
 
 
 def _figure_render(ctx, plot_dict: dict, plot_widget, column_transforms=None, task_id=None, extra_stages=None, image_levels=None, base_stages=None, delta_stages=None, base_cache=None, base_sig=None, base_coords=()) -> None:
@@ -712,6 +786,7 @@ def _figure_raster_key(parquet_path, manifest, channel, bbox, spacing,
     )
 
 
+@_figure_keep_view
 def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=None, task_id=None, extra_stages=None, row_mask=None, image_levels=None, base_stages=None, delta_stages=None, base_cache=None, base_sig=None, base_coords=()) -> None:
     """Render an Image plot as a raster (LOD pyramid), ImageJ-style.
 
@@ -1434,6 +1509,7 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
         plot_widget, rendered_layers,
         show=plot_dict.get("show_legend", True),
     )
+    plot_widget._fig_render_ok = True
 
 
 def _figure_display_toggles(ctx, layout, plot_dict, enabled, on_change) -> None:
@@ -1687,6 +1763,7 @@ def _figure_scatter_color_settings(ctx, layout, plot_dict, plot_widget, columns,
         palette_combo.currentIndexChanged.connect(on_palette)
 
 
+@_figure_keep_view
 def _figure_render_scatter(ctx, plot_dict: dict, plot_widget, column_transforms=None, mask=None, task_id=None, extra_stages=None) -> None:
     import time as _time
     import numpy as np
@@ -1746,16 +1823,30 @@ def _figure_render_scatter(ctx, plot_dict: dict, plot_widget, column_transforms=
     # priority-ordered subset of the file is enough for the density map and
     # the sample. Falls back to a full read when a column is unavailable
     # or a filter leaves fewer rows than the plot would draw.
+    #
+    # With extra stages (the Calculation module's unsaved draft) the pool
+    # supplies the *source* columns and the stages are evaluated on the
+    # sampled rows: changing a parameter never reads the whole file.
     pooled_mode = False
     indices = None
     arrays = None
-    if extra_stages is None:
+    pool_columns = list(columns)
+    pool_outputs = []
+    if extra_stages is not None:
+        pool_outputs = list(dict.fromkeys(
+            name for name in (x_name, y_name, color_param) if name
+        ))
+        dependencies = _pipeline_dependencies(
+            extra_stages, set(pool_outputs), rec["parquet"]
+        )
+        pool_columns = sorted(str(name) for name in dependencies if name)
+    if pool_columns:
         ready = ctx._pool_ready(
-            rec["parquet"], task_id, columns, max_points=max_points
+            rec["parquet"], task_id, pool_columns, max_points=max_points
         )
         if ready is None:
             pending = ctx._pool_pending_keys(
-                rec["parquet"], task_id, columns, max_points=max_points
+                rec["parquet"], task_id, pool_columns, max_points=max_points
             )
             if pending and not any(k in ctx._pool_failed for k in pending):
                 ctx._pool_register(
@@ -1773,6 +1864,17 @@ def _figure_render_scatter(ctx, plot_dict: dict, plot_widget, column_transforms=
                 return
         else:
             indices, arrays = ready
+            if extra_stages is not None:
+                evaluated = _evaluate_stages(
+                    extra_stages, dict(arrays), pool_outputs,
+                    parquet_path=rec["parquet"],
+                )
+                arrays = dict(arrays)
+                for name in pool_outputs:
+                    if name in evaluated:
+                        arrays[name] = np.asarray(
+                            evaluated[name], dtype="float64"
+                        )
             pooled_mode = (
                 x_name in arrays and y_name in arrays
                 and (color_param is None or color_param in arrays)
@@ -1952,6 +2054,7 @@ def _figure_render_scatter(ctx, plot_dict: dict, plot_widget, column_transforms=
             "render.scatter", points=int(x.size), pooled=bool(pooled_mode),
             task=str(task_id or ""), seconds=round(elapsed, 3),
         )
+    plot_widget._fig_render_ok = True
 
 
 def _figure_attach_legend(ctx, plot_widget):
@@ -2894,6 +2997,7 @@ def _figure_apply_ranges(ctx, plot_dict: dict, plot_widget,
         plot_widget.enableAutoRange("y", True)
 
 
+@_figure_keep_view
 def _figure_render_histogram(ctx, plot_dict: dict, plot_widget, column_transforms=None, mask=None, task_id=None, extra_stages=None) -> None:
     import numpy as np
     import pandas as pd
@@ -2937,13 +3041,19 @@ def _figure_render_histogram(ctx, plot_dict: dict, plot_widget, column_transform
     pooled_mode = False
     indices = None
     arrays = None
-    if extra_stages is None:
+    pool_columns = [x_name]
+    if extra_stages is not None:
+        dependencies = _pipeline_dependencies(
+            extra_stages, {x_name}, rec["parquet"]
+        )
+        pool_columns = sorted(str(name) for name in dependencies if name)
+    if pool_columns:
         ready = ctx._pool_ready(
-            rec["parquet"], task_id, [x_name], max_points=max_points
+            rec["parquet"], task_id, pool_columns, max_points=max_points
         )
         if ready is None:
             pending = ctx._pool_pending_keys(
-                rec["parquet"], task_id, [x_name], max_points=max_points
+                rec["parquet"], task_id, pool_columns, max_points=max_points
             )
             if pending and not any(k in ctx._pool_failed for k in pending):
                 ctx._pool_register(
@@ -2961,6 +3071,16 @@ def _figure_render_histogram(ctx, plot_dict: dict, plot_widget, column_transform
                 return
         else:
             indices, arrays = ready
+            if extra_stages is not None:
+                evaluated = _evaluate_stages(
+                    extra_stages, dict(arrays), [x_name],
+                    parquet_path=rec["parquet"],
+                )
+                arrays = dict(arrays)
+                if x_name in evaluated:
+                    arrays[x_name] = np.asarray(
+                        evaluated[x_name], dtype="float64"
+                    )
             pooled_mode = x_name in arrays
 
     if pooled_mode:
@@ -3055,6 +3175,7 @@ def _figure_render_histogram(ctx, plot_dict: dict, plot_widget, column_transform
         x,
     )
     ctx._figure_set_original_ticks(plot_widget, "left", None)
+    plot_widget._fig_render_ok = True
 
 
 def _figure_param_combo(ctx, columns, current, enabled: bool) -> QComboBox:

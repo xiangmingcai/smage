@@ -2,10 +2,14 @@
 
 ## Highlights
 
-- **Calculation** gains a **Compare** row type: compare one channel against a
-  value with `<`, `≤`, `=`, `≥` or `>` and get a 0/1 channel. Missing values
-  count as 0, `=` is exact, and the result can feed a Boolean row or any
-  downstream module.
+- **Calculation** works smoothly on large files: numeric fields apply when
+  editing finishes, previews draw a sampled pool, and changing the row type no
+  longer stalls.
+- **Calculation** Clip and Contrast start from the first file's range (marked
+  temporary); **Check min max** confirms and then checks every file.
+- **Calculation** row columns can be resized by dragging the header grips.
+- Plots keep their zoom and pan when only the appearance changes, in Figure
+  and the shared previews.
 
 ## Downloads
 

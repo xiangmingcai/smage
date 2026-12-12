@@ -159,7 +159,7 @@
       "function": "ModuleHostMixin._open_module",
       "kind": "tab",
       "label": "<dynamic>",
-      "line": 801
+      "line": 802
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_main_area|tabs|<dynamic>|0",
@@ -647,7 +647,7 @@
       "function": "_build_calculation_page",
       "kind": "button",
       "label": "Close",
-      "line": 668
+      "line": 769
     },
     {
       "key": "src/smage/modules/calculation/page.py|_build_calculation_page|button|Save|0",
@@ -655,7 +655,7 @@
       "function": "_build_calculation_page",
       "kind": "button",
       "label": "Save",
-      "line": 665
+      "line": 766
     },
     {
       "key": "src/smage/modules/calculation/page.py|_build_calculation_page|splitter|<dynamic>|0",
@@ -663,7 +663,7 @@
       "function": "_build_calculation_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 775
+      "line": 877
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_add_editor|button|Add channel|0",
@@ -671,7 +671,7 @@
       "function": "_calc_add_editor",
       "kind": "button",
       "label": "Add channel",
-      "line": 1260
+      "line": 1425
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_add_editor|button|Delete|0",
@@ -679,7 +679,7 @@
       "function": "_calc_add_editor",
       "kind": "button",
       "label": "Delete",
-      "line": 1248
+      "line": 1413
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_boolean_editor|button|Add channel|0",
@@ -687,7 +687,7 @@
       "function": "_calc_boolean_editor",
       "kind": "button",
       "label": "Add channel",
-      "line": 1352
+      "line": 1518
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_boolean_editor|button|Delete|0",
@@ -695,7 +695,7 @@
       "function": "_calc_boolean_editor",
       "kind": "button",
       "label": "Delete",
-      "line": 1341
+      "line": 1507
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_build_row|button|<dynamic>|0",
@@ -703,7 +703,7 @@
       "function": "_calc_build_row",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 1031
+      "line": 1165
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_build_row|checkbox|<dynamic>|0",
@@ -711,7 +711,7 @@
       "function": "_calc_build_row",
       "kind": "checkbox",
       "label": "<dynamic>",
-      "line": 1067
+      "line": 1201
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_build_row|lineedit|<dynamic>|0",
@@ -719,7 +719,23 @@
       "function": "_calc_build_row",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 1054
+      "line": 1188
+    },
+    {
+      "key": "src/smage/modules/calculation/page.py|_calc_clip_editor|button|Check min max|0",
+      "file": "src/smage/modules/calculation/page.py",
+      "function": "_calc_clip_editor",
+      "kind": "button",
+      "label": "Check min max",
+      "line": 1291
+    },
+    {
+      "key": "src/smage/modules/calculation/page.py|_calc_contrast_editor|button|Check min max|0",
+      "file": "src/smage/modules/calculation/page.py",
+      "function": "_calc_contrast_editor",
+      "kind": "button",
+      "label": "Check min max",
+      "line": 1613
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_contrast_editor|button|Recompute|0",
@@ -727,7 +743,7 @@
       "function": "_calc_contrast_editor",
       "kind": "button",
       "label": "Recompute",
-      "line": 1392
+      "line": 1608
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_contrast_editor|button|Reset to identity|0",
@@ -735,7 +751,7 @@
       "function": "_calc_contrast_editor",
       "kind": "button",
       "label": "Reset to identity",
-      "line": 1426
+      "line": 1653
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_contrast_editor|checkbox|Auto|0",
@@ -743,7 +759,7 @@
       "function": "_calc_contrast_editor",
       "kind": "checkbox",
       "label": "Auto",
-      "line": 1388
+      "line": 1604
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_files_panel|button|Select files…|0",
@@ -751,7 +767,7 @@
       "function": "_calc_files_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 815
+      "line": 917
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_files_panel|list|<dynamic>|0",
@@ -759,7 +775,7 @@
       "function": "_calc_files_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 822
+      "line": 924
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_rows_panel|button|Add|0",
@@ -767,7 +783,7 @@
       "function": "_calc_rows_panel",
       "kind": "button",
       "label": "Add",
-      "line": 938
+      "line": 1040
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_rows_panel|button|Delete|0",
@@ -775,7 +791,7 @@
       "function": "_calc_rows_panel",
       "kind": "button",
       "label": "Delete",
-      "line": 942
+      "line": 1044
     },
     {
       "key": "src/smage/modules/cluster/page.py|_build_cluster_page|button|Close|0",
@@ -3935,7 +3951,7 @@
       "function": "_build_subsample_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 250
+      "line": 254
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Cancel|0",
@@ -3943,7 +3959,7 @@
       "function": "_subs_settings_panel",
       "kind": "button",
       "label": "Cancel",
-      "line": 399
+      "line": 403
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Clear|0",
@@ -3951,7 +3967,7 @@
       "function": "_subs_settings_panel",
       "kind": "button",
       "label": "Clear",
-      "line": 315
+      "line": 319
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Continue|0",
@@ -3959,7 +3975,7 @@
       "function": "_subs_settings_panel",
       "kind": "button",
       "label": "Continue",
-      "line": 397
+      "line": 401
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Estimate|0",
@@ -3967,7 +3983,7 @@
       "function": "_subs_settings_panel",
       "kind": "button",
       "label": "Estimate",
-      "line": 393
+      "line": 397
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Pause|0",
@@ -3975,7 +3991,7 @@
       "function": "_subs_settings_panel",
       "kind": "button",
       "label": "Pause",
-      "line": 395
+      "line": 399
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Select files…|0",
@@ -3983,7 +3999,7 @@
       "function": "_subs_settings_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 289
+      "line": 293
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Select gates…|0",
@@ -3991,7 +4007,7 @@
       "function": "_subs_settings_panel",
       "kind": "button",
       "label": "Select gates…",
-      "line": 312
+      "line": 316
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|list|<dynamic>|0",
@@ -3999,7 +4015,7 @@
       "function": "_subs_settings_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 293
+      "line": 297
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|list|<dynamic>|1",
@@ -4007,7 +4023,7 @@
       "function": "_subs_settings_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 322
+      "line": 326
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_table_panel|table|<dynamic>|0",
@@ -4015,7 +4031,7 @@
       "function": "_subs_table_panel",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 456
+      "line": 460
     },
     {
       "key": "src/smage/modules/subset/page.py|_build_subset_page|button|Close|0",

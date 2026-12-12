@@ -4,6 +4,33 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.10.3] — 2026-12-12
+
+### Changed
+
+- **Calculation** Compare is now the first type in the dropdown and the
+  default for a new row.
+- **Calculation** stays responsive with large files. Numeric fields commit
+  when editing finishes (Enter, Tab or clicking away) instead of on every
+  keystroke; scatter/histogram previews draw a sampled pool and evaluate the
+  unsaved rows on that sample instead of reading whole columns; column lists
+  are cached and a type switch rebuilds only its own row.
+- **Calculation** Clip and Contrast fill their Min/Max from the **first
+  file** of the row and mark the values as temporary. A new **Check min max**
+  button on its own line asks for confirmation and then checks the range over
+  every file of the row (large files can take a while).
+- **Calculation** row columns (**Type**, **Files**, **New channel**,
+  **Visible**) can be resized by dragging the grip between their headers. The
+  **Parameters / New channel** boundary resizes the Parameters column itself
+  (double-click restores auto-fill). The header and rows are
+  width-synchronised and scroll together, so the columns stay aligned and the
+  editors never overlap.
+- Changing a plot's appearance (colour mode/parameter, palette, point size,
+  histogram bins, display toggles, image-layer colour/alpha/Min-Max) no
+  longer resets a zoomed or panned view. Only an axis/file/type or axis-range
+  change re-fits it; this applies to Figure and to the previews that use the
+  same renderer (Calculation, Illumination, Scale, Segmentation, Gating).
+
 ## [0.10.2] — 2026-12-12
 
 ### Added
