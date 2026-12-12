@@ -35,6 +35,7 @@ from smage.data import columns as _data_columns
 from smage.data import files as _data_files
 from smage.data import pool as _data_pool
 from smage.data import stores as _data_stores
+from smage.modules.append import page as _append_page
 from smage.modules.batch_align import page as _batch_align_page
 from smage.modules.calculation import page as _calculation_page
 from smage.modules.cluster import page as _cluster_page
@@ -66,6 +67,7 @@ from smage.widgets.gate_editor import editor as _widgets_gate_editor_editor
 # They are the pages' normal Close paths, so page workers and timers stop in
 # exactly the same way as when the user clicks Close.
 _PROJECT_CLOSE_HANDLERS = {
+    "append": _append_page._app_close,
     "batch_align": _batch_align_page._ba_close,
     "calculation": _calculation_page._calc_close,
     "cluster": _cluster_page._cluster_close,
@@ -137,6 +139,7 @@ class ModuleHostMixin:
                 or getattr(widget, "_feat_dirty", False)
                 or getattr(widget, "_g2c_dirty", False)
                 or getattr(widget, "_fup_dirty", False)
+                or getattr(widget, "_app_dirty", False)
                 or getattr(widget, "_subset_dirty", False)
                 or getattr(widget, "_subs_dirty", False)
                 or getattr(widget, "_rename_dirty", False)
@@ -630,6 +633,8 @@ class ModuleHostMixin:
             _gate2col_page._g2c_refresh_files(self._ctx, page)
         elif task_type == "map":
             _feature_up_page._fup_refresh_files(self._ctx, page)
+        elif task_type == "append":
+            _append_page._app_refresh_files(self._ctx, page)
         elif task_type == "subset":
             _subset_page._subset_refresh(self._ctx, page)
         elif task_type == "subsample":
@@ -711,7 +716,8 @@ class ModuleHostMixin:
                 if pending is not None:
                     # Do not reuse `name` here: it is the module title.
                     for state_name in (
-                        "gates.json", "heatmap.json", "regions.json"
+                        "gates.json", "heatmap.json", "regions.json",
+                        "estimate.json",
                     ):
                         source = official / state_name
                         if source.is_file():
@@ -746,6 +752,8 @@ class ModuleHostMixin:
             page = _gate2col_page._build_gate2col_page(self._ctx, name, task_def, locked)
         elif task_type == "map":
             page = _feature_up_page._build_feature_up_page(self._ctx, name, task_def, locked)
+        elif task_type == "append":
+            page = _append_page._build_append_page(self._ctx, name, task_def, locked)
         elif task_type == "subset":
             page = _subset_page._build_subset_page(self._ctx, name, task_def, locked)
         elif task_type == "subsample":
@@ -813,7 +821,8 @@ class ModuleHostMixin:
             "_cluster_running", "_ba_running", "_ba_reporting",
             "_dimred_running", "_dc_running", "_feat_running",
             "_fup_running", "_g2c_running", "_unmix_running",
-            "_heatmap_running",
+            "_heatmap_running", "_app_running", "_app_match_running",
+            "_app_header_running",
         )
         for index in range(1, self.tabs.count()):
             page = self.tabs.widget(index)
@@ -907,6 +916,8 @@ class ModuleHostMixin:
                 _region_table_page._region_cleanup(self._ctx, page)
             elif task_type == "region_size":
                 _region_size_page._rs_cleanup(self._ctx, page)
+            elif task_type == "append":
+                _append_page._app_cleanup(self._ctx, page)
         except Exception:  # noqa: BLE001 - teardown must never raise
             pass
         # Calculate workers (Aggregation/Up, Gate2Col) poll through a timer;

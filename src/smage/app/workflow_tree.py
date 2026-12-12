@@ -339,6 +339,7 @@ TASK_TYPES = {
     "illumination": ("Illumination Correction", "#8d6e63"),
     "aggregation": ("Aggregation", "#ec407a"),
     "map": ("Map", "#c2185b"),
+    "append": ("Append", "#8e44ad"),
     "gate2col": ("Gate2Col", "#455a64"),
     "subset": ("Subset", "#5c6bc0"),
     "subsample": ("Subsample", "#78909c"),
@@ -367,6 +368,7 @@ ADD_MODULE_GROUPS = [
         "aggregation",
         "gate2col",
         "map",
+        "append",
     ]),
     ("Gate & select", [
         "gating",
@@ -451,6 +453,7 @@ MODULE_KINDS = {
     "aggregation": "generate",
     "gate2col": "generate",
     "map": "generate",
+    "append": "generate",
     "subset": "map",
     "subsample": "map",
     "dimred": "generate",
@@ -758,6 +761,10 @@ class WorkflowTreeMixin:
                     params["masks"] = {}
                 if "applied" in params:
                     params["applied"] = {}
+            if node.get("type") == "append" and "run_status" in params:
+                # The copied module must run again; old run results would
+                # otherwise show Success without any output behind them.
+                params["run_status"] = {}
 
     def _remap_pasted_paths(self, task: dict, mapping: dict) -> None:
         """Rewrite ``Module/<old id>/…`` references in a pasted subtree.

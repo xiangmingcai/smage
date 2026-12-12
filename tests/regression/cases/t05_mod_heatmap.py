@@ -321,5 +321,64 @@ def store_roundtrip() -> None:
         _close(window)
 
 
+@harness.case("mod.heatmap.label_palette", "L4", "heatmap", tags=("fast",))
+def label_palette_cells() -> None:
+    """Random labels colour each cell by value mod 24, with a block bar."""
+    from PySide6.QtGui import QColor
+
+    from smage.widgets import colormap as _widgets_colormap
+
+    # A window installs the idle-GC policy; a bare canvas could otherwise
+    # abort the process while Qt objects are finalised (see gc_guard).
+    window = harness.new_window()
+    try:
+        values = np.array([[0.0, 1.0, 2.0], [3.0, 23.0, 24.0]])
+        canvas = heatmap_page._HeatmapCanvas(window)
+        canvas.set_content(
+            ["R0", "R1"], ["C0", "C1", "C2"], values, None, None,
+            {"colormap": _widgets_colormap.LABEL_PALETTE,
+             "show_numbers": False},
+        )
+        canvas.adjustSize()
+        harness.pump(150)
+        # Export the canvas to a PNG and sample it: grabbing/rendering the
+        # widget directly crashes the process at exit on this platform.
+        from smage.widgets import canvas_export as exporter
+
+        tmp = Path(tempfile.mkdtemp(prefix="heatmap_labels_"))
+        try:
+            png = tmp / "labels.png"
+            harness.check(
+                exporter._canvas_export_image(canvas, png, "png"),
+                "the heatmap PNG is written",
+            )
+            image = QImage(str(png))
+            harness.check(not image.isNull(), "the PNG is readable")
+            ratio = image.width() / max(1, canvas.width())
+            layout = canvas._layout()
+            colors = _widgets_colormap._label_palette_colors()
+            for row in range(values.shape[0]):
+                for column in range(values.shape[1]):
+                    x = int(round(
+                        (layout["grid_x"]
+                         + (column + 0.5) * layout["cell_w"]) * ratio
+                    ))
+                    y = int(round(
+                        (layout["grid_y"]
+                         + (row + 0.5) * layout["cell_h"]) * ratio
+                    ))
+                    pixel = QColor(image.pixel(x, y))
+                    harness.eq(
+                        (pixel.red(), pixel.green(), pixel.blue()),
+                        tuple(colors[int(values[row, column]) % len(colors)]),
+                        f"cell {row},{column}",
+                    )
+            del image
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    finally:
+        harness.close_window(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

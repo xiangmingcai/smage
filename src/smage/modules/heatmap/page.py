@@ -290,6 +290,7 @@ class _HeatmapCanvas(QWidget):
             decimals = 1
 
         cmap = _figure_colormap(cfg.get("colormap") or _default_palette())
+        label_colors = getattr(cmap, "label_colors", None)
         lut = [
             tuple(int(c) for c in row[:3])
             for row in cmap.getLookupTable(0.0, 1.0, 256)
@@ -310,6 +311,13 @@ class _HeatmapCanvas(QWidget):
                 if not np.isfinite(value):
                     color = QColor(self.NA_COLOR)
                     rgb = (217, 217, 217)
+                elif label_colors:
+                    # Discrete labels: colour by the value itself, not by its
+                    # position between vmin and vmax.
+                    rgb = label_colors[
+                        int(round(value)) % len(label_colors)
+                    ]
+                    color = QColor(*rgb)
                 else:
                     pos = (value - vmin) / span
                     idx = int(round(min(1.0, max(0.0, pos)) * 255))
@@ -344,7 +352,10 @@ class _HeatmapCanvas(QWidget):
             self._paint_dendrogram(painter, self._row_dendro, layout, horizontal=True)
         if self._col_dendro:
             self._paint_dendrogram(painter, self._col_dendro, layout, horizontal=False)
-        self._paint_colorbar(painter, layout, lut, vmin, vmax, decimals)
+        self._paint_colorbar(
+            painter, layout, lut, vmin, vmax, decimals,
+            label_colors=label_colors,
+        )
 
     def _paint_row_labels(self, painter, layout, metrics) -> None:
         painter.setPen(QColor("#2c3a48"))
@@ -462,33 +473,52 @@ class _HeatmapCanvas(QWidget):
             painter.drawPolyline(QPolygonF(points))
 
     def _paint_colorbar(self, painter, layout, lut, vmin, vmax,
-                        decimals: int = 1) -> None:
+                        decimals: int = 1, label_colors=None) -> None:
         bar_x = layout["colorbar_x"]
         bar_y = layout["grid_y"]
         bar_h = layout["grid_h"]
         bar_w = self.COLORBAR_WIDTH
-        steps = 64
-        for i in range(steps):
-            pos = 1.0 - i / (steps - 1)
-            idx = int(round(pos * 255))
-            painter.fillRect(
-                QRect(bar_x, bar_y + i * bar_h / steps,
-                      bar_w, max(1, int(bar_h / steps) + 1)),
-                QColor(*lut[idx]),
+        if label_colors:
+            # A label palette has no value axis: show the repeating colours
+            # as discrete blocks instead of a gradient.
+            blocks = len(label_colors)
+            for i in range(blocks):
+                painter.fillRect(
+                    QRect(bar_x, bar_y + i * bar_h / blocks,
+                          bar_w, max(1, int(bar_h / blocks) + 1)),
+                    QColor(*label_colors[i]),
+                )
+            painter.setPen(QColor(150, 160, 172))
+            painter.drawRect(bar_x, bar_y, bar_w, bar_h)
+            painter.setPen(QColor("#2c3a48"))
+            painter.drawText(
+                QRect(bar_x + bar_w + 4, bar_y - 8, 130, 16),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                f"labels (value mod {blocks})",
             )
-        painter.setPen(QColor(150, 160, 172))
-        painter.drawRect(bar_x, bar_y, bar_w, bar_h)
-        painter.setPen(QColor("#2c3a48"))
-        painter.drawText(
-            QRect(bar_x + bar_w + 4, bar_y - 8, 60, 16),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            _heatmap_cell_text(vmax),
-        )
-        painter.drawText(
-            QRect(bar_x + bar_w + 4, bar_y + bar_h - 8, 60, 16),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            _heatmap_cell_text(vmin),
-        )
+        else:
+            steps = 64
+            for i in range(steps):
+                pos = 1.0 - i / (steps - 1)
+                idx = int(round(pos * 255))
+                painter.fillRect(
+                    QRect(bar_x, bar_y + i * bar_h / steps,
+                          bar_w, max(1, int(bar_h / steps) + 1)),
+                    QColor(*lut[idx]),
+                )
+            painter.setPen(QColor(150, 160, 172))
+            painter.drawRect(bar_x, bar_y, bar_w, bar_h)
+            painter.setPen(QColor("#2c3a48"))
+            painter.drawText(
+                QRect(bar_x + bar_w + 4, bar_y - 8, 60, 16),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                _heatmap_cell_text(vmax),
+            )
+            painter.drawText(
+                QRect(bar_x + bar_w + 4, bar_y + bar_h - 8, 60, 16),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                _heatmap_cell_text(vmin),
+            )
         title = str(layout.get("legend_title") or "")
         if not title:
             return

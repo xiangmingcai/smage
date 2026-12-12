@@ -11,7 +11,7 @@ cluster) with optional row/column clustering and a dendrogram.
 |---|---|
 | Sampling | For large files: `Uniform per file` or `Proportional`, with a rows-per-file limit. Sampling happens before gating. |
 | Cell width / height | Size of each matrix cell. |
-| Colormap | Color scale for the values. |
+| Colormap | Color scale for the values. `Random labels` colours each cell by `value mod 24` (see [Figure](figure.md#random-labels-palette)); the color bar becomes 24 discrete blocks and Min/Max do not affect the colors. |
 | Normalize | Scale values per row, per column or globally. |
 | Legend title | Title drawn beside the color scale. It follows Normalize (`Raw value`, `Row z-score`, `Column z-score`) until you edit it; clear the box to hide the title. |
 | Number color / decimals | Show the numeric value in each cell. |

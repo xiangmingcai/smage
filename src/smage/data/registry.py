@@ -16,6 +16,10 @@ from functools import partial
 
 _TARGETS = {
     "_add_more_colormaps": ("smage.widgets.colormap", "_add_more_colormaps"),
+    "_append_applied_columns": ("smage.data.outputs", "_append_applied_columns"),
+    "_append_column_values": ("smage.data.outputs", "_append_column_values"),
+    "_append_params_for": ("smage.data.outputs", "_append_params_for"),
+    "_append_signature": ("smage.data.outputs", "_append_signature"),
     "_apply_appearance_settings": ("smage.widgets.settings", "_apply_appearance_settings"),
     "_available_files": ("smage.data.files", "_available_files"),
     "_ba_stage": ("smage.modules.batch_align.page", "_ba_stage"),

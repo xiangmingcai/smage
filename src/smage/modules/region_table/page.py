@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -556,6 +557,7 @@ def _build_region_page(ctx, name: str, task_def: dict, locked: bool) -> QWidget:
         "channel_max": params.get("preview_max"),
         "plot_type": plot_type,
         "palette": params.get("preview_palette") or "",
+        "label_transparent": params.get("preview_label_transparent"),
         "fixed_point_size": bool(params.get("preview_fixed_point_size", False)),
         "point_size": params.get("preview_point_size"),
         "filter": stored_filter,
@@ -1369,38 +1371,66 @@ def _region_render_image(ctx, page) -> None:
             pg.mkBrush(int(r), int(g), int(b)) for r, g, b in colors
         ]
     elif channel and channel in arrays:
-        values = np.asarray(arrays[channel], dtype="float64")
-        # The pool holds pipeline values; Scale transforms are display-only.
-        for config in _widgets_plot_renderer._figure_axis_scale_configs(
-            ctx, page._region_task_id, path, channel
-        ):
-            values = _apply_scale_transform(values, config)
-        values = values[keep_index]
-        lo = preview.get("channel_min")
-        hi = preview.get("channel_max")
-        finite = values[np.isfinite(values)]
-        auto_lo = float(finite.min()) if finite.size else 0.0
-        auto_hi = float(finite.max()) if finite.size else 1.0
-        lo = auto_lo if lo is None else float(lo)
-        hi = auto_hi if hi is None else float(hi)
-        if not np.isfinite(lo):
-            lo = auto_lo
-        if not np.isfinite(hi) or hi <= lo:
-            hi = lo + 1.0
         from smage.core.settings import _default_palette
-        from smage.widgets.colormap import _figure_colormap
+        from smage.widgets.colormap import (
+            _figure_colormap, _label_indices, _label_transparent_mask,
+        )
 
+        values = np.asarray(arrays[channel], dtype="float64")[keep_index]
         cmap = _figure_colormap(
             preview.get("palette") or _default_palette()
         )
-        levels = cmap.map(np.linspace(0.0, 1.0, 256), mode="byte")
-        palette = [
-            pg.mkBrush(int(r), int(g), int(b)) for r, g, b, _a in levels
-        ]
-        norm = np.clip((np.nan_to_num(values, nan=lo) - lo) / (hi - lo),
-                       0.0, 1.0)
-        index = np.clip((norm * 255).astype(np.int64), 0, 255)
-        brush = [palette[int(i)] for i in index]
+        label_colors = getattr(cmap, "label_colors", None)
+        if label_colors:
+            # Discrete mask/label values: colour by the value itself, not by
+            # its position between Min and Max; Scale is display-only and
+            # would destroy the integer identity.
+            indices, finite_mask = _label_indices(values)
+            hidden = _label_transparent_mask(
+                values, preview.get("label_transparent")
+            )
+            brushes_by_index = {}
+            brush = []
+            for position, index in enumerate(indices):
+                key = (
+                    None
+                    if (not finite_mask[position] or hidden[position])
+                    else int(index)
+                )
+                entry = brushes_by_index.get(key)
+                if entry is None:
+                    if key is None:
+                        entry = pg.mkBrush(0, 0, 0, 0)
+                    else:
+                        rgb = label_colors[key]
+                        entry = pg.mkBrush(rgb[0], rgb[1], rgb[2], 200)
+                    brushes_by_index[key] = entry
+                brush.append(entry)
+        else:
+            # The pool holds pipeline values; Scale transforms are display-only.
+            for config in _widgets_plot_renderer._figure_axis_scale_configs(
+                ctx, page._region_task_id, path, channel
+            ):
+                values = _apply_scale_transform(values, config)
+            lo = preview.get("channel_min")
+            hi = preview.get("channel_max")
+            finite = values[np.isfinite(values)]
+            auto_lo = float(finite.min()) if finite.size else 0.0
+            auto_hi = float(finite.max()) if finite.size else 1.0
+            lo = auto_lo if lo is None else float(lo)
+            hi = auto_hi if hi is None else float(hi)
+            if not np.isfinite(lo):
+                lo = auto_lo
+            if not np.isfinite(hi) or hi <= lo:
+                hi = lo + 1.0
+            levels = cmap.map(np.linspace(0.0, 1.0, 256), mode="byte")
+            palette = [
+                pg.mkBrush(int(r), int(g), int(b)) for r, g, b, _a in levels
+            ]
+            norm = np.clip((np.nan_to_num(values, nan=lo) - lo) / (hi - lo),
+                           0.0, 1.0)
+            index = np.clip((norm * 255).astype(np.int64), 0, 255)
+            brush = [palette[int(i)] for i in index]
     if preview.get("fixed_point_size"):
         point_size = _widgets_plot_renderer._point_size_px(
             preview.get("point_size")
@@ -1503,6 +1533,7 @@ def _region_sync_preview_params(ctx, page) -> None:
     params = page._region_params
     params["preview_plot_type"] = preview.get("plot_type")
     params["preview_palette"] = preview.get("palette")
+    params["preview_label_transparent"] = preview.get("label_transparent")
     params["preview_fixed_point_size"] = bool(
         preview.get("fixed_point_size")
     )
@@ -1648,6 +1679,48 @@ def _region_rebuild_settings(ctx, page) -> None:
         )
         palette_combo.setEnabled(enabled)
         layout.addWidget(palette_combo)
+
+        # Random labels colours by integer value; one value can be hidden.
+        transparent_row = QWidget()
+        trow = QHBoxLayout(transparent_row)
+        trow.setContentsMargins(0, 0, 0, 0)
+        trow.setSpacing(6)
+        trow.addWidget(QLabel("Transparent value"))
+        transparent_edit = QLineEdit()
+        transparent_edit.setPlaceholderText("none")
+        transparent_edit.setFixedWidth(72)
+        value = preview.get("label_transparent")
+        transparent_edit.setText("" if value is None else str(value))
+        transparent_edit.setEnabled(enabled)
+        transparent_edit.setToolTip(
+            "Label value drawn invisible with the Random labels palette. "
+            "Leave empty to colour every value."
+        )
+        trow.addWidget(transparent_edit)
+        trow.addStretch()
+        layout.addWidget(transparent_row)
+
+        def sync_transparent_row():
+            from smage.widgets.colormap import _is_label_palette
+
+            transparent_row.setVisible(
+                _is_label_palette(preview.get("palette"))
+            )
+
+        sync_transparent_row()
+
+        def on_transparent():
+            text = transparent_edit.text().strip()
+            if not text:
+                preview.pop("label_transparent", None)
+            else:
+                try:
+                    preview["label_transparent"] = float(text)
+                except ValueError:
+                    return
+            _region_preview_changed(ctx, page)
+
+        transparent_edit.editingFinished.connect(on_transparent)
         _widgets_plot_overlay._point_size_settings(
             ctx, layout, preview, enabled,
             on_change=lambda: _region_preview_changed(ctx, page),
@@ -1686,6 +1759,7 @@ def _region_rebuild_settings(ctx, page) -> None:
         preview["palette"] = (
             palette_combo.currentData() or palette_combo.currentText()
         )
+        sync_transparent_row()
         _region_preview_changed(ctx, page)
 
     file_combo.currentIndexChanged.connect(lambda _=0: on_file())

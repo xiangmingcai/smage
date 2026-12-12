@@ -414,6 +414,63 @@ def _subsample_clear_counts(ctx, task_id) -> None:
     ctx._subsample_counts_cache = {}
 
 
+def _subsample_estimates_path(ctx, task_id):
+    """Where a Subsample module caches the counts the user evaluated."""
+    if ctx.project is None or not task_id:
+        return None
+    folder = ctx._module_dir(task_id)
+    return folder / "estimate.json" if folder is not None else None
+
+
+def _subsample_load_estimates(ctx, task_id) -> dict:
+    """Read the evaluated counts saved with one module (may be empty)."""
+    path = _subsample_estimates_path(ctx, task_id)
+    if path is None or not path.is_file():
+        return {}
+    try:
+        data = _project_paths._load_json(path, ctx.project.path)
+    except (OSError, ValueError, TypeError):
+        return {}
+    entries = data.get("entries") if isinstance(data, dict) else None
+    out = {}
+    for key, value in (entries or {}).items():
+        if not isinstance(value, dict):
+            continue
+        entry = {}
+        for name in ("original_sig", "gate_sig"):
+            if value.get(name):
+                entry[name] = str(value[name])
+        for name in ("original", "eligible"):
+            raw = value.get(name)
+            if raw is None:
+                continue
+            try:
+                entry[name] = int(raw)
+            except (TypeError, ValueError):
+                continue
+        if entry:
+            out[str(key)] = entry
+    return out
+
+
+def _subsample_write_estimates(ctx, task_id, entries) -> None:
+    """Persist the evaluated counts so reopening the page need not re-read.
+
+    The signatures travel with the numbers, so a moved gate, a changed
+    upstream module or a rewritten file still invalidates the right part.
+    """
+    path = _subsample_estimates_path(ctx, task_id)
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _project_paths._save_json(
+            path, {"version": 1, "entries": entries}, ctx.project.path
+        )
+    except OSError as error:
+        runlog.error("subsample.estimate_write", exc=error)
+
+
 def _subsample_seed(ctx, task_id, parquet_path) -> int:
     """Stable per-(module, file) seed: same data samples the same rows.
 

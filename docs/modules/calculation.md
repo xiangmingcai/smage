@@ -19,7 +19,7 @@ did not choose.
 
 | Column | Meaning |
 |---|---|
-| Type | Clip, Scale, Add or Contrast. |
+| Type | Clip, Scale, Add, Boolean or Contrast. |
 | Files | The files this row applies to. Defaults to every file selected on the left; a subset is allowed. |
 | Parameters | Channel inputs and the settings of the chosen type. |
 | New channel | The name of the produced channel. Names are filled automatically as `channel_1`, `channel_2`, … and must not collide with an existing column or another row. |
@@ -59,6 +59,28 @@ and removed (the delete button is disabled when only one term remains).
 
 **Constant** is added once to the sum, defaults to 0, and may be negative —
 for example a background offset that is subtracted from every value.
+
+### Boolean
+
+Combines 0/1 channels with a boolean operation and produces a new 0/1 channel.
+**Any non-zero value counts as true**, and missing values (NaN) count as
+**false**; the output is always `0` or `1`, so it can feed another Boolean row
+or any downstream module.
+
+| Operation | Inputs | Result |
+|---|---|---|
+| AND | 2 or more | 1 only when every input is true |
+| OR | 2 or more | 1 when any input is true |
+| NOT | exactly 1 | the input, inverted |
+| XOR | exactly 2 | 1 when exactly one input is true |
+| NAND | 2 or more | NOT(AND): 0 only when every input is true |
+| NOR | 2 or more | NOT(OR): 1 only when no input is true |
+
+Typical uses: combine 0/1 columns from [Gate2Col](gate2col.md) or
+[Region (table)](region-table.md), exclude double-positive cells with NAND,
+keep exactly one of two regions with XOR, or select double-negative cells with
+NOR. Inputs may be file columns or channels produced by rows above. NOT and
+XOR show exactly the inputs they use; AND/OR/NAND/NOR accept more.
 
 ### Contrast
 

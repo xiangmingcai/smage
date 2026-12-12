@@ -38,8 +38,11 @@ touch existing Regions.
   column of that file; the Min/Max fields below it set the colour range, with
   the channel's signal histogram, **Auto set** (0.5 % and 99.5 %
   percentiles) and **Reset** (full range). **Palette** chooses the colour map.
-  The histogram is read from a sample of the channel, so it is instant on
-  large tables.
+  With the `Random labels` palette the points are coloured by the channel
+  value itself (`value mod 24`, independent of Min/Max), and a **Transparent
+  value** field names one value to draw invisible; leave it empty to colour
+  every value. The histogram is read from a sample of the channel, so it is
+  instant on large tables.
 - **Overlay** — points are painted by **Layers**, which are gates from
   upstream [Gating](gating.md) modules (the same layer table as a Figure
   overlay plot, with Show / colour and drag-to-reorder). **Select gates…**

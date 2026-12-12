@@ -5,9 +5,134 @@ the columns or raster it contributes.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 from smage.data import project_paths as _project_paths
+
+
+def _stat_token(path) -> str:
+    """File size/mtime marker for a change signature ('' when missing)."""
+    if not path:
+        return ""
+    try:
+        stat = Path(str(path)).stat()
+    except OSError:
+        return ""
+    return f"{int(stat.st_size)}-{int(stat.st_mtime_ns)}"
+
+
+def _path_keyed_record(mapping, parquet_path):
+    """A record stored under a path key, tolerating a spelling difference.
+
+    Modules record the canonical spelling they decoded from their own store,
+    while a downstream reader may pass the path it received; Windows paths
+    can differ in case or short-name form, so fall back to a path-key match.
+    """
+    if not isinstance(mapping, dict) or not parquet_path:
+        return None
+    record = mapping.get(str(parquet_path))
+    if record is not None:
+        return record
+    key = _project_paths._path_key(parquet_path)
+    for stored, value in mapping.items():
+        if _project_paths._path_key(stored) == key:
+            return value
+    return None
+
+
+def _append_external_for(params, parquet_path):
+    """The external CSV path matched to an internal file, or None."""
+    value = _path_keyed_record(params.get("matches") or {}, parquet_path)
+    return value if isinstance(value, str) and value else None
+
+
+def _append_params_for(ctx, task_def) -> dict:
+    """Saved params of an Append task (its live snapshot while open)."""
+    task_id = task_def.get("id")
+    reg = ctx._module_registry.get(task_id)
+    if reg is not None and reg.get("task_type") == "append":
+        snapshot = getattr(reg["page"], "_app_snapshot", None)
+        if isinstance(snapshot, dict):
+            return snapshot
+    return task_def.get("params") or {}
+
+
+def _append_signature(ctx, params, parquet_path, task_id=None) -> str:
+    """Change signature for one internal file's appended columns.
+
+    Covers the key columns, the column mapping, the matched external CSV and
+    the size/mtime of both files, plus any upstream sampling, so a saved
+    output is stale as soon as any of them changes.
+    """
+    external = _append_external_for(params, parquet_path)
+    payload = {
+        "key_internal": params.get("key_internal"),
+        "key_external": params.get("key_external"),
+        "columns": params.get("columns") or [],
+        "internal": _project_paths._stable_path_key(ctx, parquet_path),
+        "internal_stat": _stat_token(parquet_path),
+        "external": (
+            _project_paths._stable_path_key(ctx, external)
+            if external else external
+        ),
+        "external_stat": _stat_token(external),
+    }
+    sample = ctx._subsample_sig(task_id, parquet_path)
+    if sample:
+        payload["sample"] = sample
+    text = json.dumps(payload, sort_keys=True)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _append_applied_columns(ctx, task_id, parquet_path) -> dict:
+    """{column_name: record} exposed by upstream Append modules.
+
+    Each record is ``{"parquet": abs_path, "channel": name, "kind": "table"}``.
+    Only outputs whose saved signature still matches are exposed, so editing
+    the keys or the column mapping hides the old columns until Start Append
+    runs again.
+    """
+    if not task_id or not parquet_path or ctx.project is None:
+        return {}
+    out = {}
+    for task in ctx._task_chain(task_id):
+        if task.get("id") == task_id or task.get("type") != "append":
+            continue
+        params = _append_params_for(ctx, task)
+        record = _path_keyed_record(params.get("outputs") or {}, parquet_path)
+        if not isinstance(record, dict) or not record.get("path"):
+            continue
+        if record.get("signature") != _append_signature(
+            ctx, params, parquet_path, task.get("id")
+        ):
+            continue
+        path = ctx.project.path / record["path"]
+        if not path.is_file():
+            continue
+        for name in record.get("columns") or []:
+            out.setdefault(name, {
+                "parquet": str(path),
+                "channel": name,
+                "kind": "table",
+            })
+    return out
+
+
+def _append_column_values(ctx, parquet_path, rec, name):
+    """Row-aligned float64 values of one appended column."""
+    import pandas as pd
+
+    if not isinstance(rec, dict) or not rec.get("parquet"):
+        return None
+    try:
+        frame = pd.read_parquet(rec["parquet"], columns=[name])
+    except Exception:  # noqa: BLE001 - a missing file hides the column
+        return None
+    if name not in frame.columns:
+        return None
+    return pd.to_numeric(frame[name], errors="coerce").to_numpy(dtype="float64")
 
 
 def _seg_applied_columns(ctx, task_id, parquet_path) -> dict:

@@ -14,7 +14,7 @@ from smage.core.constants import MODULE_STATE_MODIFIED
 from smage.core.image_ops import _pool_mask
 from smage.core.sampling import _subsample_allocate
 from smage.widgets.controls import (
-    _NoWheelComboBox, _NoWheelDoubleSpinBox,
+    _HeaderCheckBox, _NoWheelComboBox, _NoWheelDoubleSpinBox,
 )
 from smage.widgets.resources import _lock_pixmap
 from smage.data import files as _data_files
@@ -218,20 +218,31 @@ def _build_subsample_page(ctx, name: str, task_def: dict, locked: bool) -> QWidg
     page._subs_dirty = False
     page._subs_snapshot = copy.deepcopy(params)
     page._subs_updating = False
-    # Gate counts are computed one file per timer tick so a large selection
-    # never blocks the UI; the cache holds (signature, count) per file.
-    page._subs_original_sizes = {}
+    # Estimation is explicit: no file is read until the user clicks Estimate.
+    # One file is evaluated per timer tick so a large selection never blocks
+    # the UI; the results stay in `_subs_estimate` until their signature
+    # changes.  `_subs_checked` holds the rows selected for estimation only —
+    # it never decides which files are sampled.
+    page._subs_checked = set()
+    page._subs_seen_files = set()
+    # Evaluated counts are saved next to the module and reused on reopen
+    # while their signatures still match.
+    page._subs_estimate = _data_sampling._subsample_load_estimates(
+        ctx, task_def.get("id")
+    )
+    page._subs_estimate_queue = []
+    page._subs_estimate_running = False
+    page._subs_estimate_paused = False
+    page._subs_estimate_current = None
+    page._subs_estimate_done = 0
+    page._subs_estimate_total = 0
+    page._subs_estimate_message = ""
     page._subs_count_cache = {}
-    page._subs_count_pending = []
-    page._subs_gate_ready = True
-    page._subs_gate_total = 0
-    page._subs_gate_done_n = 0
-    page._subs_count_generation = 0
     page._subs_options_cache = None
-    gate_timer = QTimer(page)
-    gate_timer.setInterval(10)
-    gate_timer.timeout.connect(lambda: _subs_counts_tick(ctx, page))
-    page._subs_counts_timer = gate_timer
+    estimate_timer = QTimer(page)
+    estimate_timer.setInterval(10)
+    estimate_timer.timeout.connect(lambda: _subs_estimate_tick(ctx, page))
+    page._subs_estimate_timer = estimate_timer
     save_btn.clicked.connect(lambda _=False: _subs_save_now(ctx, page))
 
     content = QWidget()
@@ -323,16 +334,10 @@ def _subs_settings_panel(ctx, page) -> QWidget:
     filter_warning.setStyleSheet("color: #b58900;")
     filter_warning.setVisible(False)
     lay.addWidget(filter_warning)
-    gate_progress = QLabel("")
-    gate_progress.setWordWrap(True)
-    gate_progress.setStyleSheet("color: #6b7785;")
-    gate_progress.setVisible(False)
-    lay.addWidget(gate_progress)
     page._subs_gates_btn = gates_btn
     page._subs_clear_gates_btn = clear_gates_btn
     page._subs_gates_box = gates_box
     page._subs_filter_warning = filter_warning
-    page._subs_gate_progress = gate_progress
 
     lay.addSpacing(8)
     lay.addWidget(QLabel("<b>Sampling method</b>"))
@@ -375,6 +380,49 @@ def _subs_settings_panel(ctx, page) -> QWidget:
     lay.addWidget(alloc)
     page._subs_alloc = alloc
 
+    # Estimating reads the file data, which is expensive for a large batch.
+    # It runs only when asked, for the rows checked in the Sampling table;
+    # sampling itself always covers every file selected above.
+    lay.addSpacing(8)
+    lay.addWidget(QLabel("<b>Estimate counts</b>"))
+    estimate_hint = QLabel(
+        "Reads the checked files one by one to fill the Sampling table. "
+        "This only previews the counts — every selected file is still sampled."
+    )
+    estimate_hint.setWordWrap(True)
+    estimate_hint.setStyleSheet("color: #6b7785;")
+    lay.addWidget(estimate_hint)
+    estimate_row = QHBoxLayout()
+    estimate_row.setSpacing(4)
+    estimate_btn = QPushButton("Estimate")
+    estimate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    pause_btn = QPushButton("Pause")
+    pause_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    continue_btn = QPushButton("Continue")
+    continue_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    cancel_btn = QPushButton("Cancel")
+    cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    estimate_btn.setToolTip("Evaluate the checked files in the Sampling table")
+    pause_btn.setToolTip("Stop after the file currently being evaluated")
+    continue_btn.setToolTip("Resume the paused evaluation")
+    cancel_btn.setToolTip(
+        "Stop evaluating; the counts already computed are kept"
+    )
+    for button in (estimate_btn, pause_btn, continue_btn, cancel_btn):
+        estimate_row.addWidget(button)
+    estimate_row.addStretch()
+    lay.addLayout(estimate_row)
+    estimate_status = QLabel("")
+    estimate_status.setWordWrap(True)
+    estimate_status.setStyleSheet("color: #6b7785;")
+    estimate_status.setVisible(False)
+    lay.addWidget(estimate_status)
+    page._subs_estimate_btn = estimate_btn
+    page._subs_pause_btn = pause_btn
+    page._subs_continue_btn = continue_btn
+    page._subs_cancel_btn = cancel_btn
+    page._subs_estimate_status = estimate_status
+
     lay.addStretch()
 
     files_btn.clicked.connect(lambda _=False: _subs_select_files(ctx, page))
@@ -384,6 +432,12 @@ def _subs_settings_panel(ctx, page) -> QWidget:
     unit.currentIndexChanged.connect(lambda _=0: _subs_on_unit(ctx, page))
     count_box.valueChanged.connect(lambda _=0: _subs_on_value(ctx, page))
     alloc.currentIndexChanged.connect(lambda _=0: _subs_on_alloc(ctx, page))
+    estimate_btn.clicked.connect(lambda _=False: _subs_estimate_start(ctx, page))
+    pause_btn.clicked.connect(lambda _=False: _subs_estimate_pause(ctx, page))
+    continue_btn.clicked.connect(
+        lambda _=False: _subs_estimate_continue(ctx, page)
+    )
+    cancel_btn.clicked.connect(lambda _=False: _subs_estimate_cancel(ctx, page))
     return panel
 
 
@@ -394,28 +448,41 @@ def _subs_table_panel(ctx, page) -> QWidget:
     lay.setSpacing(6)
     lay.addWidget(QLabel("<b>Sampling</b>"))
     hint = QLabel(
-        "The sampled count is editable — type a value to override the "
-        "computed one for that file. In gates is the number of points "
-        "inside the selected gates."
+        "Tick the files to evaluate, then press Estimate. Values stay blank "
+        "until estimated; the tick boxes never decide which files are "
+        "sampled. The sampled count is editable once a file is estimated — "
+        "type a value to override the computed one. In gates is the number "
+        "of points inside the selected gates."
     )
     hint.setWordWrap(True)
     hint.setStyleSheet("color: #6b7785;")
     lay.addWidget(hint)
     table = QTableWidget()
-    table.setColumnCount(4)
+    table.setColumnCount(5)
+    # The first column carries a checkbox; its header holds a check-all box.
     table.setHorizontalHeaderLabels(
-        ["File", "Original points", "In gates", "Sampled points"]
+        ["", "File", "Original points", "In gates", "Sampled points"]
     )
     header = table.horizontalHeader()
-    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-    header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+    header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
     header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
     header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+    header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+    table.setColumnWidth(0, 30)
     table.verticalHeader().setVisible(False)
     table.verticalHeader().setDefaultSectionSize(26)
     table.setStyleSheet("QTableWidget { background: #ffffff; border: none; }")
     lay.addWidget(table, 1)
     page._subs_table = table
+    check_all = _HeaderCheckBox(
+        header, 0,
+        tooltip="Check or clear every file for Estimate",
+    )
+    check_all.clicked.connect(lambda checked: _subs_check_all(ctx, page, checked))
+    table.horizontalScrollBar().valueChanged.connect(check_all.place)
+    page._subs_check_all = check_all
+    QTimer.singleShot(0, check_all.place)
     override_hint = QLabel("* Sampled counts were adjusted manually")
     override_hint.setStyleSheet("color: #b58900;")
     override_hint.setVisible(False)
@@ -423,13 +490,6 @@ def _subs_table_panel(ctx, page) -> QWidget:
     page._subs_override_hint = override_hint
     table.itemChanged.connect(lambda item: _subs_on_cell(ctx, page, item))
     return panel
-
-
-def _subs_visible_sizes(ctx, page) -> dict:
-    return {
-        path: _data_sampling._subsample_visible_count(ctx, page._subs_task_id, path)
-        for path in (page._subs_params.get("files") or [])
-    }
 
 
 def _subs_gate_filters(page) -> list:
@@ -511,109 +571,88 @@ def _subs_validate_filters(ctx, page) -> None:
         box.setVisible(bool(warning))
 
 
-def _subs_prepare_counts(ctx, page) -> None:
-    """Queue the files whose in-gate count must be (re)computed."""
-    params = page._subs_params
-    files = [str(p) for p in params.get("files") or []]
-    filters = _subs_gate_filters(page)
-    page._subs_count_generation = getattr(
-        page, "_subs_count_generation", 0
-    ) + 1
-    timer = getattr(page, "_subs_counts_timer", None)
-    if not filters:
-        page._subs_count_cache = {}
-        page._subs_count_pending = []
-        page._subs_gate_ready = True
-        page._subs_gate_total = 0
-        page._subs_gate_done_n = 0
-        if timer is not None:
-            timer.stop()
-        return
-    cached = getattr(page, "_subs_count_cache", {}) or {}
-    saved = _data_sampling._subsample_load_counts(
-        ctx, page._subs_task_id
-    )
-    fresh = {}
-    pending = []
-    for path in files:
-        sig = _data_sampling._subsample_count_sig(
-            ctx, page._subs_task_def, path, params=params
-        )
-        entry = cached.get(path)
-        if entry is None or entry[0] != sig:
-            stored = saved.get(path)
-            if stored is not None and stored.get("sig") == sig:
-                try:
-                    entry = (sig, int(stored.get("count")))
-                except (TypeError, ValueError):
-                    entry = None
-        if entry is not None and entry[0] == sig:
-            fresh[path] = entry
-        else:
-            pending.append(path)
-    page._subs_count_cache = fresh
-    page._subs_count_pending = pending
-    page._subs_gate_total = len(files)
-    page._subs_gate_done_n = len(files) - len(pending)
-    page._subs_gate_ready = not pending
-    if timer is not None:
-        if pending:
-            timer.start()
-        else:
-            timer.stop()
+# ---------------------------------------------------------------------------
+# Estimation: opt-in reading of file sizes and in-gate counts
+# ---------------------------------------------------------------------------
 
+def _subs_signatures(ctx, page, path) -> tuple[str, str]:
+    """(original-points signature, gate-count signature) for one file.
 
-def _subs_counts_tick(ctx, page) -> None:
-    """Compute one file's gate count per timer tick (keeps the UI alive)."""
-    pending = list(getattr(page, "_subs_count_pending", []) or [])
-    timer = getattr(page, "_subs_counts_timer", None)
-    if not pending:
-        if timer is not None:
-            timer.stop()
-        return
-    generation = page._subs_count_generation
+    The original size depends on the file and on upstream modules only; the
+    in-gate count also depends on the selected gates.  A saved gate change
+    therefore invalidates only the second value.
+    """
     params = page._subs_params
-    path = pending.pop(0)
-    page._subs_count_pending = pending
-    sig = _data_sampling._subsample_count_sig(
+    gate_sig = _data_sampling._subsample_count_sig(
         ctx, page._subs_task_def, path, params=params
     )
-    try:
-        count = _data_sampling._subsample_eligible_count(
-            ctx, page._subs_task_def, path, params=params
-        )
-    except Exception as error:  # noqa: BLE001 - keep the page usable
-        runlog.error("subsample.gate_count", exc=error)
-        count = _data_sampling._subsample_visible_count(
-            ctx, page._subs_task_id, path
-        )
-    if generation != page._subs_count_generation:
-        return
-    page._subs_count_cache[path] = (sig, int(count))
-    page._subs_gate_done_n = getattr(page, "_subs_gate_done_n", 0) + 1
-    if not pending:
-        page._subs_gate_ready = True
-        if timer is not None:
-            timer.stop()
-    _subs_refresh(ctx, page, restart_counts=False)
+    plain = dict(params)
+    plain["gate_filters"] = []
+    original_sig = _data_sampling._subsample_count_sig(
+        ctx, page._subs_task_def, path, params=plain
+    )
+    return original_sig, gate_sig
 
 
-def _subs_effective_sizes(ctx, page) -> dict:
-    """Rows available for sampling per file: the gate union when filtered."""
-    files = [str(p) for p in page._subs_params.get("files") or []]
-    original = getattr(page, "_subs_original_sizes", {}) or {}
-    if not _subs_gate_filters(page):
-        return {path: int(original.get(path, 0)) for path in files}
-    if not getattr(page, "_subs_gate_ready", True):
-        return {}
-    cache = getattr(page, "_subs_count_cache", {}) or {}
+def _subs_estimate_info(ctx, page, path) -> dict | None:
+    """The still-valid estimate of one file, or None.
+
+    ``original`` and ``eligible`` are independent: changing the gates keeps
+    the original count usable while the in-gate count is dropped.
+    """
+    path = str(path)
+    entry = (page._subs_estimate or {}).get(path)
+    if not isinstance(entry, dict):
+        return None
+    original_sig, gate_sig = _subs_signatures(ctx, page, path)
+    original = (
+        entry.get("original") if entry.get("original_sig") == original_sig
+        else None
+    )
+    eligible = (
+        entry.get("eligible") if entry.get("gate_sig") == gate_sig
+        else None
+    )
+    if original is None and eligible is None:
+        return None
+    return {"original": original, "eligible": eligible}
+
+
+def _subs_sizes(ctx, page) -> dict:
+    """Rows available for sampling per file, for the files already estimated."""
+    filters = _subs_gate_filters(page)
     out = {}
-    for path in files:
-        entry = cache.get(path)
-        if entry is None:
-            return {}
-        out[path] = int(entry[1])
+    for path in page._subs_params.get("files") or []:
+        info = _subs_estimate_info(ctx, page, path)
+        if info is None:
+            continue
+        value = info["eligible"] if filters else info["original"]
+        if value is None:
+            continue
+        out[str(path)] = int(value)
     return out
+
+
+def _subs_persist_estimate(ctx, page) -> None:
+    """Save the evaluated counts with the module (only selected files)."""
+    files = {str(p) for p in page._subs_params.get("files") or []}
+    entries = {
+        path: dict(entry)
+        for path, entry in (page._subs_estimate or {}).items()
+        if path in files and isinstance(entry, dict)
+    }
+    _data_sampling._subsample_write_estimates(
+        ctx, page._subs_task_id, entries
+    )
+
+
+def _subs_counts_for_display(ctx, page, sizes) -> dict:
+    """Allocation for the table. A Total needs every file's size."""
+    params = page._subs_params
+    files = [str(p) for p in params.get("files") or []]
+    if params.get("basis") == "total" and set(sizes) != set(files):
+        return {}
+    return _subsample_allocate(params, sizes)
 
 
 def _subs_computed(ctx, page, sizes) -> dict:
@@ -622,7 +661,280 @@ def _subs_computed(ctx, page, sizes) -> dict:
         return {}
     params = dict(page._subs_params)
     params["overrides"] = {}
+    files = [str(p) for p in params.get("files") or []]
+    if params.get("basis") == "total" and set(sizes) != set(files):
+        return {}
     return _subsample_allocate(params, sizes)
+
+
+def _subs_missing_parts(ctx, page, path) -> tuple[bool, bool]:
+    """(read the original count, read the in-gate count) for one file."""
+    info = _subs_estimate_info(ctx, page, path)
+    original = info is None or info["original"] is None
+    eligible = bool(_subs_gate_filters(page)) and (
+        info is None or info["eligible"] is None
+    )
+    return original, eligible
+
+
+def _subs_missing_estimate(ctx, page, path) -> bool:
+    """True when the checked file still needs a read for the current setup."""
+    return any(_subs_missing_parts(ctx, page, path))
+
+
+def _subs_sync_checked(page) -> None:
+    """Keep `_subs_checked` aligned with the selected files.
+
+    New files start checked (the default); a file the user cleared stays
+    cleared while it keeps its place in the selection.
+    """
+    files = [str(p) for p in page._subs_params.get("files") or []]
+    known = set(files)
+    seen = getattr(page, "_subs_seen_files", set()) or set()
+    checked = {
+        path for path in (getattr(page, "_subs_checked", set()) or set())
+        if path in known
+    }
+    for path in files:
+        if path not in seen:
+            checked.add(path)
+    page._subs_checked = checked
+    page._subs_seen_files = known
+
+
+def _subs_update_check_header(page) -> None:
+    """Mirror the row check states on the header checkbox."""
+    box = getattr(page, "_subs_check_all", None)
+    if box is None:
+        return
+    files = [str(p) for p in page._subs_params.get("files") or []]
+    states = [path in page._subs_checked for path in files]
+    if not states:
+        box.blockSignals(True)
+        box.setCheckState(Qt.CheckState.Unchecked)
+        box.blockSignals(False)
+        box.setEnabled(False)
+        return
+    checked = sum(1 for state in states if state)
+    if checked == len(states):
+        state = Qt.CheckState.Checked
+    elif checked == 0:
+        state = Qt.CheckState.Unchecked
+    else:
+        state = Qt.CheckState.PartiallyChecked
+    box.blockSignals(True)
+    box.setCheckState(state)
+    box.blockSignals(False)
+    box.setEnabled(True)
+
+
+def _subs_check_all(ctx, page, checked) -> None:
+    """Check or clear every file from the header checkbox."""
+    files = [str(p) for p in page._subs_params.get("files") or []]
+    page._subs_checked = set(files) if checked else set()
+    table = getattr(page, "_subs_table", None)
+    if table is not None:
+        table.blockSignals(True)
+        try:
+            for row in range(min(len(files), table.rowCount())):
+                item = table.item(row, 0)
+                if item is not None:
+                    item.setCheckState(
+                        Qt.CheckState.Checked if checked
+                        else Qt.CheckState.Unchecked
+                    )
+        finally:
+            table.blockSignals(False)
+    _subs_update_check_header(page)
+    _subs_update_estimate_buttons(page)
+
+
+def _subs_update_estimate_buttons(page) -> None:
+    buttons = [
+        getattr(page, name, None)
+        for name in (
+            "_subs_estimate_btn", "_subs_pause_btn",
+            "_subs_continue_btn", "_subs_cancel_btn",
+        )
+    ]
+    if any(button is None for button in buttons):
+        return
+    estimate, pause, resume, cancel = buttons
+    running = bool(getattr(page, "_subs_estimate_running", False))
+    paused = bool(getattr(page, "_subs_estimate_paused", False))
+    files = {str(p) for p in page._subs_params.get("files") or []}
+    checked = bool(files & (getattr(page, "_subs_checked", set()) or set()))
+    estimate.setEnabled(checked and not running)
+    pause.setEnabled(running and not paused)
+    resume.setEnabled(running and paused)
+    cancel.setEnabled(running)
+
+
+def _subs_update_estimate_status(page) -> None:
+    label = getattr(page, "_subs_estimate_status", None)
+    if label is None:
+        return
+    running = bool(getattr(page, "_subs_estimate_running", False))
+    paused = bool(getattr(page, "_subs_estimate_paused", False))
+    if running:
+        done = int(getattr(page, "_subs_estimate_done", 0))
+        total = int(getattr(page, "_subs_estimate_total", 0))
+        if paused:
+            text = f"Paused at {done}/{total}."
+        else:
+            text = f"Estimating {min(done + 1, total)}/{total}…"
+    else:
+        text = str(getattr(page, "_subs_estimate_message", "") or "")
+    label.setText(text)
+    label.setVisible(bool(text))
+
+
+def _subs_estimate_start(ctx, page) -> None:
+    """Evaluate the checked files whose counts are missing or stale."""
+    if getattr(page, "_subs_estimate_running", False):
+        return
+    queue = []
+    checked = getattr(page, "_subs_checked", set()) or set()
+    for path in page._subs_params.get("files") or []:
+        path = str(path)
+        if path in checked and _subs_missing_estimate(ctx, page, path):
+            queue.append(path)
+    if not queue:
+        page._subs_estimate_done = 0
+        page._subs_estimate_total = 0
+        page._subs_estimate_message = (
+            "All checked files are already estimated."
+        )
+        _subs_update_estimate_status(page)
+        return
+    page._subs_estimate_queue = queue
+    page._subs_estimate_total = len(queue)
+    page._subs_estimate_done = 0
+    page._subs_estimate_current = None
+    page._subs_estimate_message = ""
+    page._subs_estimate_running = True
+    page._subs_estimate_paused = False
+    page._subs_estimate_timer.start()
+    _subs_update_estimate_status(page)
+    _subs_update_estimate_buttons(page)
+
+
+def _subs_estimate_pause(ctx, page) -> None:
+    if not getattr(page, "_subs_estimate_running", False):
+        return
+    if getattr(page, "_subs_estimate_paused", False):
+        return
+    page._subs_estimate_paused = True
+    page._subs_estimate_timer.stop()
+    _subs_update_estimate_status(page)
+    _subs_update_estimate_buttons(page)
+
+
+def _subs_estimate_continue(ctx, page) -> None:
+    if not getattr(page, "_subs_estimate_running", False):
+        return
+    if not getattr(page, "_subs_estimate_paused", False):
+        return
+    page._subs_estimate_paused = False
+    page._subs_estimate_timer.start()
+    _subs_update_estimate_status(page)
+    _subs_update_estimate_buttons(page)
+
+
+def _subs_estimate_cancel(ctx, page, message: str = "") -> None:
+    """Stop evaluating; whatever was computed so far is kept."""
+    running = bool(getattr(page, "_subs_estimate_running", False))
+    timer = getattr(page, "_subs_estimate_timer", None)
+    if timer is not None:
+        timer.stop()
+    page._subs_estimate_running = False
+    page._subs_estimate_paused = False
+    page._subs_estimate_queue = []
+    page._subs_estimate_current = None
+    if running:
+        done = int(getattr(page, "_subs_estimate_done", 0))
+        total = int(getattr(page, "_subs_estimate_total", 0))
+        page._subs_estimate_message = message or (
+            f"Canceled at {done}/{total} — evaluated values are kept."
+        )
+    _subs_update_estimate_status(page)
+    _subs_update_estimate_buttons(page)
+
+
+def _subs_estimate_finish(ctx, page) -> None:
+    timer = getattr(page, "_subs_estimate_timer", None)
+    if timer is not None:
+        timer.stop()
+    page._subs_estimate_running = False
+    page._subs_estimate_paused = False
+    page._subs_estimate_queue = []
+    page._subs_estimate_current = None
+    page._subs_estimate_message = (
+        f"Estimated {int(getattr(page, '_subs_estimate_done', 0))} file(s)."
+    )
+    _subs_refresh(ctx, page)
+
+
+def _subs_estimate_tick(ctx, page) -> None:
+    """Evaluate one file per timer tick (keeps the UI alive)."""
+    if not getattr(page, "_subs_estimate_running", False):
+        return
+    queue = page._subs_estimate_queue
+    files = {str(p) for p in page._subs_params.get("files") or []}
+    checked = getattr(page, "_subs_checked", set()) or set()
+    path = None
+    while queue:
+        candidate = queue.pop(0)
+        if candidate in files and candidate in checked:
+            path = candidate
+            break
+    page._subs_estimate_total = (
+        int(getattr(page, "_subs_estimate_done", 0))
+        + len(queue) + (1 if path else 0)
+    )
+    if path is None:
+        _subs_estimate_finish(ctx, page)
+        return
+    page._subs_estimate_current = path
+    _subs_refresh(ctx, page)
+    params = page._subs_params
+    original_sig, gate_sig = _subs_signatures(ctx, page, path)
+    need_original, need_eligible = _subs_missing_parts(ctx, page, path)
+    original = None
+    if need_original:
+        try:
+            original = _data_sampling._subsample_visible_count(
+                ctx, page._subs_task_id, path
+            )
+        except Exception as error:  # noqa: BLE001 - keep the page usable
+            runlog.error("subsample.estimate", exc=error)
+            original = None
+    eligible = None
+    if need_eligible:
+        try:
+            eligible = _data_sampling._subsample_eligible_count(
+                ctx, page._subs_task_def, path, params=params
+            )
+        except Exception as error:  # noqa: BLE001 - keep the page usable
+            runlog.error("subsample.estimate", exc=error)
+            eligible = None
+    entry = page._subs_estimate.setdefault(path, {})
+    if original is not None:
+        entry["original_sig"] = original_sig
+        entry["original"] = int(original)
+    if eligible is not None:
+        entry["gate_sig"] = gate_sig
+        entry["eligible"] = int(eligible)
+        page._subs_count_cache[path] = (gate_sig, int(eligible))
+    _subs_persist_estimate(ctx, page)
+    page._subs_estimate_current = None
+    page._subs_estimate_done = int(getattr(page, "_subs_estimate_done", 0)) + 1
+    if queue:
+        _subs_refresh(ctx, page)
+        _subs_update_estimate_status(page)
+        _subs_update_estimate_buttons(page)
+    else:
+        _subs_estimate_finish(ctx, page)
 
 
 def _subs_refresh_filter_list(ctx, page) -> None:
@@ -691,6 +1003,9 @@ def _subs_select_gates(ctx, page) -> None:
     ]
     if selected == _subs_gate_filters(page):
         return
+    _subs_estimate_cancel(
+        ctx, page, "Canceled — the selected gates changed."
+    )
     page._subs_params["gate_filters"] = selected
     _subs_param_changed(ctx, page)
 
@@ -698,6 +1013,9 @@ def _subs_select_gates(ctx, page) -> None:
 def _subs_clear_gates(ctx, page) -> None:
     if not _subs_gate_filters(page):
         return
+    _subs_estimate_cancel(
+        ctx, page, "Canceled — the selected gates changed."
+    )
     page._subs_params["gate_filters"] = []
     _subs_param_changed(ctx, page)
 
@@ -712,6 +1030,9 @@ def _subs_select_files(ctx, page) -> None:
     )
     if chosen is None:
         return
+    _subs_estimate_cancel(
+        ctx, page, "Canceled — the file selection changed."
+    )
     page._subs_params["files"] = [by_name[n] for n in chosen if n in by_name]
     files = set(page._subs_params["files"])
     # Drop overrides for files that are no longer selected.
@@ -722,6 +1043,7 @@ def _subs_select_files(ctx, page) -> None:
     if not files:
         # Gate filters only make sense with files to evaluate them on.
         page._subs_params["gate_filters"] = []
+    _subs_persist_estimate(ctx, page)
     _subs_refresh(ctx, page)
     _subs_mark_dirty(ctx, page)
 
@@ -808,18 +1130,33 @@ def _subs_on_alloc(ctx, page) -> None:
 
 
 def _subs_on_cell(ctx, page, item) -> None:
-    if page._subs_updating or page._subs_locked:
+    if page._subs_updating or item is None:
         return
-    if item.column() != 3:
+    if item.column() == 0:
+        # The tick boxes choose what Estimate evaluates; they never affect
+        # which files are sampled and are not part of the saved settings.
+        path = item.data(Qt.ItemDataRole.UserRole)
+        if not path:
+            return
+        if item.checkState() == Qt.CheckState.Checked:
+            page._subs_checked.add(str(path))
+        else:
+            page._subs_checked.discard(str(path))
+        _subs_update_check_header(page)
+        _subs_update_estimate_buttons(page)
+        return
+    if page._subs_locked or item.column() != 4:
         return
     path = item.data(Qt.ItemDataRole.UserRole)
     if not path:
         return
-    sizes = _subs_effective_sizes(ctx, page)
+    sizes = _subs_sizes(ctx, page)
     if path not in sizes:
         return
     text = (item.text() or "").strip()
     if not text:
+        # Keep the computed value visible instead of an empty cell.
+        _subs_refresh(ctx, page)
         return
     try:
         value = int(float(text))
@@ -837,16 +1174,23 @@ def _subs_on_cell(ctx, page, item) -> None:
     _subs_mark_dirty(ctx, page)
 
 
-def _subs_refresh(ctx, page, restart_counts=True) -> None:
+def _subs_refresh(ctx, page) -> None:
     params = page._subs_params
-    files = list(params.get("files") or [])
-    page._subs_original_sizes = _subs_visible_sizes(ctx, page)
-    if restart_counts:
-        _subs_validate_filters(ctx, page)
-        _subs_prepare_counts(ctx, page)
+    files = [str(p) for p in params.get("files") or []]
+    _subs_validate_filters(ctx, page)
+    _subs_sync_checked(page)
     filters = _subs_gate_filters(page)
-    sizes = _subs_effective_sizes(ctx, page)
-    counts = _subsample_allocate(params, sizes) if sizes else {}
+    infos = {path: _subs_estimate_info(ctx, page, path) for path in files}
+    sizes = {}
+    for path in files:
+        info = infos.get(path)
+        if info is None:
+            continue
+        value = info["eligible"] if filters else info["original"]
+        if value is not None:
+            sizes[path] = int(value)
+    counts = _subs_counts_for_display(ctx, page, sizes)
+    current = getattr(page, "_subs_estimate_current", None)
 
     page._subs_updating = True
     try:
@@ -907,49 +1251,67 @@ def _subs_refresh(ctx, page, restart_counts=True) -> None:
             bool(filters) and not page._subs_locked
         )
         _subs_refresh_filter_list(ctx, page)
-        if filters and not page._subs_gate_ready:
-            page._subs_gate_progress.setText(
-                "Calculating gate counts… "
-                f"{page._subs_gate_done_n}/{page._subs_gate_total}"
-            )
-            page._subs_gate_progress.setVisible(True)
-        else:
-            page._subs_gate_progress.setVisible(False)
 
         table = page._subs_table
         table.blockSignals(True)
         table.setRowCount(len(files))
         for i, path in enumerate(files):
+            check_item = QTableWidgetItem("")
+            check_item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            check_item.setCheckState(
+                Qt.CheckState.Checked if path in page._subs_checked
+                else Qt.CheckState.Unchecked
+            )
+            check_item.setData(Qt.ItemDataRole.UserRole, path)
+            table.setItem(i, 0, check_item)
             name_item = QTableWidgetItem(_data_naming._comp_file_name(ctx, path, page._subs_task_id))
             name_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            table.setItem(i, 0, name_item)
-            orig_item = QTableWidgetItem(str(page._subs_original_sizes.get(path, 0)))
+            table.setItem(i, 1, name_item)
+            info = infos.get(path)
+
+            def _cell_text(value, _current=current == path):
+                # An ellipsis marks the file currently being evaluated.
+                if value is None:
+                    return "…" if _current else "—"
+                return str(value)
+
+            orig_text = _cell_text(
+                None if info is None else info["original"]
+            )
+            orig_item = QTableWidgetItem(orig_text)
             orig_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
             orig_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            table.setItem(i, 1, orig_item)
+            table.setItem(i, 2, orig_item)
             if not filters:
                 in_gates_text = "—"
             else:
-                entry = page._subs_count_cache.get(path)
-                in_gates_text = "…" if entry is None else str(entry[1])
+                in_gates_text = _cell_text(
+                    None if info is None else info["eligible"]
+                )
             in_gates_item = QTableWidgetItem(in_gates_text)
             in_gates_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
             in_gates_item.setTextAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
-            table.setItem(i, 2, in_gates_item)
+            table.setItem(i, 3, in_gates_item)
             k = counts.get(path)
-            sampled = QTableWidgetItem("" if k is None else str(k))
+            sampled = QTableWidgetItem(_cell_text(k))
             sampled.setData(Qt.ItemDataRole.UserRole, path)
             flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-            if not page._subs_locked and sizes:
+            if not page._subs_locked and k is not None:
                 flags |= Qt.ItemFlag.ItemIsEditable
             sampled.setFlags(flags)
             sampled.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            table.setItem(i, 3, sampled)
+            table.setItem(i, 4, sampled)
         table.blockSignals(False)
     finally:
         page._subs_updating = False
+    _subs_update_check_header(page)
+    _subs_update_estimate_buttons(page)
+    _subs_update_estimate_status(page)
     page._subs_override_hint.setVisible(
         bool(page._subs_params.get("overrides"))
     )
@@ -965,17 +1327,14 @@ def _subs_mark_dirty(ctx, page) -> None:
 def _subs_update_save_btn(ctx, page) -> None:
     btn = getattr(page, "_subs_save_btn", None)
     if btn is not None:
-        btn.setEnabled(
-            page._subs_dirty
-            and not page._subs_locked
-            and getattr(page, "_subs_gate_ready", True)
-        )
+        btn.setEnabled(page._subs_dirty and not page._subs_locked)
 
 
 def _subs_save_now(ctx, page) -> None:
-    timer = getattr(page, "_subs_counts_timer", None)
-    if timer is not None:
-        timer.stop()
+    # Saving reads what the module needs for every selected file; stop an
+    # interactive estimation pass first so the two never interleave. The
+    # pass can be resumed with Continue afterwards.
+    _subs_estimate_pause(ctx, page)
     params = page._subs_params
     page._subs_task_def["params"] = params
     # Commit the settings first: the mask builders read the saved snapshot.
@@ -1034,7 +1393,7 @@ def _subs_close(ctx, page) -> None:
         if reply != QMessageBox.StandardButton.Yes:
             return
         page._subs_task_def["params"] = page._subs_snapshot
-    timer = getattr(page, "_subs_counts_timer", None)
+    timer = getattr(page, "_subs_estimate_timer", None)
     if timer is not None:
         timer.stop()
     ctx._close_module_page(page)

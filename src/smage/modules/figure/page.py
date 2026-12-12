@@ -38,7 +38,6 @@ from PySide6.QtWidgets import (
     QGraphicsView,
     QGridLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -82,7 +81,7 @@ from smage.core.settings import (
     _plot_background,
     _setting,
 )
-from smage.widgets.colormap import _palette_names
+from smage.widgets.colormap import _is_label_palette, _palette_names
 from smage.widgets.controls import (
     _LogStepSpinBox,
     _NoWheelComboBox,
@@ -3134,12 +3133,14 @@ def _figure_hist_poll(ctx, page) -> None:
             _figure_hist_apply_view(view, array)
 
 
-def _figure_draw_colored_scatter(ctx, plot_widget, x, y, values, cmap, size: float=4, px_mode: bool=True, solid_color=None, point_colors=None) -> None:
+def _figure_draw_colored_scatter(ctx, plot_widget, x, y, values, cmap, size: float=4, px_mode: bool=True, solid_color=None, point_colors=None, transparent=None) -> None:
     """Draw points colored by `values`, normalized through the colormap.
 
     When `point_colors` is given, each point uses its own RGB colour
     (overlay scatter). When `solid_color` is given, every point uses that
-    single color instead.
+    single color instead.  With a label palette (``cmap.label_colors``) the
+    colour follows ``round(value)`` and `transparent` names the value that is
+    drawn invisible.
 
     Building the item allocates one brush (and one pyqtgraph sprite) per
     colour.  The cyclic GC must not start in the middle of that: a crash log
@@ -3150,15 +3151,16 @@ def _figure_draw_colored_scatter(ctx, plot_widget, x, y, values, cmap, size: flo
         _figure_draw_colored_scatter_item(
             ctx, plot_widget, x, y, values, cmap, size=size,
             px_mode=px_mode, solid_color=solid_color,
-            point_colors=point_colors,
+            point_colors=point_colors, transparent=transparent,
         )
 
 
-def _figure_draw_colored_scatter_item(ctx, plot_widget, x, y, values, cmap, size: float=4, px_mode: bool=True, solid_color=None, point_colors=None) -> None:
+def _figure_draw_colored_scatter_item(ctx, plot_widget, x, y, values, cmap, size: float=4, px_mode: bool=True, solid_color=None, point_colors=None, transparent=None) -> None:
     """Draw the scatter item itself (see `_figure_draw_colored_scatter`)."""
     import numpy as np
     import pyqtgraph as pg
 
+    label_colors = getattr(cmap, "label_colors", None)
     if point_colors is not None:
         brushes = [
             _scatter_brush(int(c[0]), int(c[1]), int(c[2]))
@@ -3168,6 +3170,28 @@ def _figure_draw_colored_scatter_item(ctx, plot_widget, x, y, values, cmap, size
         brushes = _scatter_brush(
             int(solid_color[0]), int(solid_color[1]), int(solid_color[2])
         )
+    elif label_colors:
+        # Discrete labels: the colour is a function of the value itself, not
+        # of the displayed minimum/maximum.  One shared brush per label keeps
+        # the item build cheap even for tens of thousands of points.
+        indices, finite = _widgets_colormap._label_indices(values)
+        hidden = _widgets_colormap._label_transparent_mask(values, transparent)
+        brushes_by_index = {}
+        brushes = []
+        for position, index in enumerate(indices):
+            if not finite[position] or hidden[position]:
+                key = None
+            else:
+                key = int(index)
+            brush = brushes_by_index.get(key)
+            if brush is None:
+                if key is None:
+                    brush = _scatter_brush(0, 0, 0, 0)
+                else:
+                    rgb = label_colors[key]
+                    brush = _scatter_brush(rgb[0], rgb[1], rgb[2])
+                brushes_by_index[key] = brush
+            brushes.append(brush)
     else:
         lo = float(np.nanmin(values))
         hi = float(np.nanmax(values))
@@ -4092,6 +4116,162 @@ def _figure_multi_image_settings(ctx, page, layout, image_plots, enabled,
             return None
         return names[0]
 
+    def common_palette(channel):
+        values = []
+        for info in infos:
+            layer = layer_for(info, channel)
+            if layer is not None:
+                values.append(layer.get("palette"))
+        if not values or all(value is None for value in values):
+            return None
+        first = values[0]
+        if any(value != first for value in values):
+            return "__mixed__"
+        return first
+
+    def common_transparent(channel):
+        values = []
+        for info in infos:
+            layer = layer_for(info, channel)
+            if layer is not None:
+                values.append(layer.get("label_transparent"))
+        if not values or all(value is None for value in values):
+            return None
+        first = values[0]
+        if any(value != first for value in values):
+            return "__mixed__"
+        return first
+
+    def common_alpha(channel):
+        values = []
+        for info in infos:
+            layer = layer_for(info, channel)
+            if layer is not None:
+                try:
+                    values.append(float(layer.get("alpha", 1.0)))
+                except (TypeError, ValueError):
+                    values.append(1.0)
+        if not values:
+            return 1.0
+        first = values[0]
+        if any(abs(value - first) > 1e-9 for value in values):
+            return "__mixed__"
+        return first
+
+    def row_label_mode(channel):
+        palette = common_palette(channel)
+        return palette == "__mixed__" or _is_label_palette(palette)
+
+    def make_palette_combo(channel):
+        combo = _NoWheelComboBox()
+        combo.addItem("Solid", None)
+        for name in _palette_names():
+            combo.addItem(name, name)
+        ctx._add_more_colormaps(combo)
+        value = common_palette(channel)
+        if value == "__mixed__":
+            combo.insertItem(1, "Mixed", "__mixed__")
+            combo.setCurrentIndex(1)
+        else:
+            index = combo.findData(value) if value else 0
+            combo.setCurrentIndex(max(0, index))
+        combo.setEnabled(enabled)
+
+        def on_palette(_=0):
+            chosen = combo.currentData()
+            if chosen == "__mixed__":
+                return
+            for info in infos:
+                layer = layer_for(info, channel)
+                if layer is None:
+                    continue
+                if chosen:
+                    layer["palette"] = chosen
+                else:
+                    layer.pop("palette", None)
+                    layer.pop("label_transparent", None)
+            save_layers()
+            _figure_apply_change_multi(ctx, page)
+            _figure_mark_dirty(ctx, page)
+            _figure_rebuild_settings_multi(ctx, page)
+
+        combo.currentIndexChanged.connect(on_palette)
+        return combo
+
+    def make_transparent_edit(channel):
+        edit = QLineEdit()
+        edit.setPlaceholderText("none")
+        edit.setFixedWidth(46)
+        value = common_transparent(channel)
+        if value == "__mixed__":
+            edit.setPlaceholderText("Mixed")
+        elif value is not None:
+            edit.setText(_format_level(value))
+        edit.setEnabled(enabled and row_label_mode(channel))
+        edit.setToolTip(
+            "Label value drawn invisible with the Random labels palette. "
+            "Leave empty to colour every value."
+        )
+
+        def commit(_=False):
+            text = edit.text().strip()
+            for info in infos:
+                layer = layer_for(info, channel)
+                if layer is None:
+                    continue
+                if not text:
+                    layer.pop("label_transparent", None)
+                else:
+                    try:
+                        layer["label_transparent"] = float(text)
+                    except ValueError:
+                        return
+            save_layers()
+            _figure_apply_change_multi(ctx, page)
+            _figure_mark_dirty(ctx, page)
+
+        edit.editingFinished.connect(commit)
+        return edit
+
+    def make_alpha_edit(channel):
+        edit = QLineEdit()
+        edit.setPlaceholderText("1")
+        edit.setAlignment(Qt.AlignmentFlag.AlignRight)
+        value = common_alpha(channel)
+        if value == "__mixed__":
+            edit.setPlaceholderText("Mixed")
+        else:
+            edit.setText(f"{float(value):g}")
+        edit.setEnabled(enabled)
+        edit.setToolTip("Layer opacity from 0 to 1 (1 = fully visible)")
+        edit.setStyleSheet(
+            "QLineEdit { background: #ffffff; border: 1px solid #d0d7e2; "
+            "border-radius: 3px; padding: 1px 4px; }"
+        )
+
+        def commit(_=False):
+            text = edit.text().strip()
+            try:
+                value = float(text) if text else 1.0
+            except ValueError:
+                return
+            value = max(0.0, min(1.0, float(value)))
+            for info in infos:
+                layer = layer_for(info, channel)
+                if layer is None:
+                    continue
+                if abs(value - 1.0) < 1e-9:
+                    layer.pop("alpha", None)
+                else:
+                    layer["alpha"] = value
+            edit.setText(f"{value:g}")
+            save_layers()
+            _figure_apply_change_multi(ctx, page)
+            _figure_mark_dirty(ctx, page)
+
+        edit.editingFinished.connect(commit)
+        return edit
+
     title = "Channels"
     if len(image_plots) != len(page._fig_selected):
         suffix = "image" if len(image_plots) == 1 else "images"
@@ -4105,21 +4285,13 @@ def _figure_multi_image_settings(ctx, page, layout, image_plots, enabled,
     hint.setWordWrap(True)
     layout.addWidget(hint)
 
-    table = QTableWidget(0, 6)
-    table.setHorizontalHeaderLabels(
-        ["Show", "Parameter", "Color", "Min", "Max", "Name"]
+    table = QTableWidget(
+        0, len(_widgets_plot_renderer.IMAGE_CHANNEL_COLUMNS)
     )
-    header = table.horizontalHeader()
-    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-    header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-    header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
-    header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
-    header.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
-    header.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
-    table.setColumnWidth(0, 44)
-    table.setColumnWidth(2, 48)
-    table.setColumnWidth(3, 72)
-    table.setColumnWidth(4, 72)
+    table.setHorizontalHeaderLabels(
+        _widgets_plot_renderer.IMAGE_CHANNEL_COLUMNS
+    )
+    _widgets_plot_renderer._bind_image_channel_widths(table)
     table.verticalHeader().setVisible(False)
     table.verticalHeader().setDefaultSectionSize(30)
     table.setMinimumHeight(150)
@@ -4188,7 +4360,7 @@ def _figure_multi_image_settings(ctx, page, layout, image_plots, enabled,
 
     def make_color_button(channel):
         btn = QPushButton()
-        btn.setFixedSize(40, 20)
+        btn.setFixedSize(28, 20)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setEnabled(enabled)
         btn.setObjectName("figureColorButton")
@@ -4315,19 +4487,34 @@ def _figure_multi_image_settings(ctx, page, layout, image_plots, enabled,
             param.setToolTip("Available in every selected image")
         table.setItem(row, 1, param)
 
-        table.setCellWidget(row, 2, make_color_button(channel))
+        table.setCellWidget(row, 2, make_palette_combo(channel))
+        table.setCellWidget(row, 3, make_transparent_edit(channel))
+        color_button = make_color_button(channel)
+        color_button.setEnabled(
+            enabled and common_palette(channel) is None
+        )
+        table.setCellWidget(row, 4, color_button)
+        label_mode = row_label_mode(channel)
         min_edit = make_bounds_edit(channel, "min")
         max_edit = make_bounds_edit(channel, "max")
+        min_edit.setEnabled(enabled and not label_mode)
+        max_edit.setEnabled(enabled and not label_mode)
         row_edits[channel] = (min_edit, max_edit)
-        table.setCellWidget(row, 3, min_edit)
-        table.setCellWidget(row, 4, max_edit)
+        table.setCellWidget(row, 5, min_edit)
+        table.setCellWidget(row, 6, max_edit)
         refresh_bounds(channel)
 
         name_edit = make_name_edit(channel)
         name = common_name(channel)
         if name is not None:
             name_edit.setText(name)
-        table.setCellWidget(row, 5, name_edit)
+        table.setCellWidget(row, 7, name_edit)
+        table.setCellWidget(row, 8, make_alpha_edit(channel))
+    table.setColumnHidden(3, not any(
+        _is_label_palette(layer.get("palette"))
+        for info in infos for layer in info["layers"]
+    ))
+    _widgets_plot_renderer._apply_image_channel_widths(table)
     table.blockSignals(False)
     table.itemChanged.connect(on_show_changed)
 

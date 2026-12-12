@@ -55,7 +55,27 @@ _TYPE_LABELS = [
     ("Scale", "scale"),
     ("Add", "add"),
     ("Contrast", "contrast"),
+    ("Boolean", "boolean"),
 ]
+
+_BOOLEAN_OPS = [
+    ("AND", "and"),
+    ("OR", "or"),
+    ("NOT", "not"),
+    ("XOR", "xor"),
+    ("NAND", "nand"),
+    ("NOR", "nor"),
+]
+_BOOLEAN_LABELS = {value: label for label, value in _BOOLEAN_OPS}
+
+
+def _calc_boolean_fixed_arity(op):
+    """1 input for NOT, 2 for XOR, and at least 2 for the other operations."""
+    if op == "not":
+        return 1
+    if op == "xor":
+        return 2
+    return None
 
 _ROW_STYLE = (
     "QFrame#calcRow { background: #ffffff; border: 1px solid #d9e2ec; "
@@ -260,6 +280,24 @@ def _calc_source_errors(ctx, page, index, row):
             errors.append("Add: at least one channel is required.")
         for term in terms:
             check(term.get("source"))
+    elif kind == "boolean":
+        terms = row.get("terms") or []
+        op = str(row.get("op") or "")
+        if op not in _BOOLEAN_LABELS:
+            errors.append("Boolean: choose an operation.")
+            op = "and"
+        label = f"Boolean {_BOOLEAN_LABELS[op]}"
+        fixed = _calc_boolean_fixed_arity(op)
+        if fixed == 1 and len(terms) != 1:
+            errors.append("Boolean NOT: exactly one channel is required.")
+        elif fixed == 2 and len(terms) != 2:
+            errors.append("Boolean XOR: exactly two channels are required.")
+        elif fixed is None and len(terms) < 2:
+            errors.append(
+                f"{label}: at least two channels are required."
+            )
+        for term in terms:
+            check(term.get("source"), label)
     else:
         check(row.get("source"))
 
@@ -1070,6 +1108,8 @@ def _calc_build_editor(ctx, page, row, index) -> QWidget:
         return _calc_scale_editor(ctx, page, row, index)
     if kind == "add":
         return _calc_add_editor(ctx, page, row, index)
+    if kind == "boolean":
+        return _calc_boolean_editor(ctx, page, row, index)
     if kind == "contrast":
         return _calc_contrast_editor(ctx, page, row, index)
     return _calc_clip_editor(ctx, page, row, index)
@@ -1249,6 +1289,81 @@ def _calc_add_editor(ctx, page, row, index) -> QWidget:
     return host
 
 
+def _calc_boolean_editor(ctx, page, row, index) -> QWidget:
+    host = QWidget()
+    v = QVBoxLayout(host)
+    v.setContentsMargins(0, 0, 0, 0)
+    v.setSpacing(3)
+
+    top = QHBoxLayout()
+    top.setContentsMargins(0, 0, 0, 0)
+    top.setSpacing(6)
+    top.addWidget(QLabel("Operation"))
+    op_combo = _NoWheelComboBox()
+    for label, value in _BOOLEAN_OPS:
+        op_combo.addItem(label, value)
+    op = str(row.get("op") or "and")
+    op_combo.setCurrentIndex(max(0, op_combo.findData(op)))
+    op_combo.setFixedWidth(90)
+    op_combo.setEnabled(not page._calc_locked)
+    op_combo.setToolTip(
+        "AND: all true · OR: any true · NOT: inverted\n"
+        "XOR: exactly one of two true · NAND: not all · NOR: none\n"
+        "Any non-zero value is true; missing values count as false."
+    )
+    top.addWidget(op_combo)
+    top.addStretch()
+    v.addLayout(top)
+
+    fixed = _calc_boolean_fixed_arity(op)
+    terms = row.setdefault("terms", [])
+    minimum = 1 if fixed == 1 else 2
+    while len(terms) < minimum:
+        terms.append({"source": None})
+    if fixed is not None:
+        del terms[fixed:]
+    for term in terms:
+        line = QWidget()
+        h = QHBoxLayout(line)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        h.addWidget(QLabel("Channel"))
+        combo = _calc_source_combo(
+            ctx, page, index, term.get("source"), not page._calc_locked
+        )
+        combo.setMinimumWidth(130)
+        combo.currentIndexChanged.connect(
+            lambda _=0, t=term, c=combo:
+                _calc_term_source(ctx, page, row, t, c)
+        )
+        h.addWidget(combo, 1)
+        if fixed is None:
+            delete = QPushButton("Delete")
+            delete.setCursor(Qt.CursorShape.PointingHandCursor)
+            delete.setFixedWidth(62)
+            delete.setEnabled(not page._calc_locked and len(terms) > 2)
+            delete.clicked.connect(
+                lambda _=False, t=term:
+                    _calc_boolean_remove_term(ctx, page, row, t)
+            )
+            h.addWidget(delete)
+        v.addWidget(line)
+    if fixed is None:
+        add = QPushButton("Add channel")
+        add.setCursor(Qt.CursorShape.PointingHandCursor)
+        add.setEnabled(not page._calc_locked)
+        add.clicked.connect(
+            lambda _=False: _calc_boolean_add_term(ctx, page, row)
+        )
+        v.addWidget(add, 0, Qt.AlignmentFlag.AlignLeft)
+    op_combo.currentIndexChanged.connect(
+        lambda _=0, c=op_combo:
+            _calc_boolean_op_changed(ctx, page, row, c)
+    )
+    host._calc_op = op_combo
+    return host
+
+
 def _calc_contrast_editor(ctx, page, row, index) -> QWidget:
     host = QWidget()
     v = QVBoxLayout(host)
@@ -1360,6 +1475,18 @@ def _calc_type_changed(ctx, page, row, combo) -> None:
     if kind == "add":
         row.setdefault("terms", [{"weight": 1.0, "source": None}])
         row.setdefault("constant", 0.0)
+    elif kind == "boolean":
+        op = str(row.get("op") or "and")
+        if op not in _BOOLEAN_LABELS:
+            op = "and"
+        row["op"] = op
+        fixed = _calc_boolean_fixed_arity(op)
+        terms = row.setdefault("terms", [])
+        minimum = 1 if fixed == 1 else 2
+        while len(terms) < minimum:
+            terms.append({"source": None})
+        if fixed is not None:
+            del terms[fixed:]
     elif kind == "scale":
         row.setdefault("method", "log10")
         row.setdefault("cofactor", 5.0)
@@ -1434,6 +1561,40 @@ def _calc_term_source(ctx, page, row, term, combo) -> None:
 
 def _calc_add_term(ctx, page, row) -> None:
     row.setdefault("terms", []).append({"weight": 1.0, "source": None})
+    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
+    _calc_changed(ctx, page, row)
+
+
+def _calc_boolean_add_term(ctx, page, row) -> None:
+    row.setdefault("terms", []).append({"source": None})
+    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
+    _calc_changed(ctx, page, row)
+
+
+def _calc_boolean_remove_term(ctx, page, row, term) -> None:
+    terms = row.get("terms") or []
+    if len(terms) <= 2:
+        return
+    try:
+        terms.remove(term)
+    except ValueError:
+        return
+    _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
+    _calc_changed(ctx, page, row)
+
+
+def _calc_boolean_op_changed(ctx, page, row, combo) -> None:
+    op = combo.currentData() or "and"
+    if op == row.get("op"):
+        return
+    row["op"] = op
+    fixed = _calc_boolean_fixed_arity(op)
+    terms = row.setdefault("terms", [])
+    minimum = 1 if fixed == 1 else 2
+    while len(terms) < minimum:
+        terms.append({"source": None})
+    if fixed is not None:
+        del terms[fixed:]
     _calc_rebuild_rows(ctx, page, select_id=str(row.get("id")))
     _calc_changed(ctx, page, row)
 

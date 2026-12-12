@@ -33,6 +33,7 @@ This folder is the copy the app loads (`_module_icon_dir()` checks it first).
 | illumination.svg | Illumination Correction |
 | aggregation.svg | Aggregation |
 | map.svg | Map |
+| append.svg | Append |
 | gate2col.svg | Gate2Col |
 | subset.svg | Subset |
 | subsample.svg | Subsample |

@@ -1323,13 +1323,14 @@ def multi_image_channels() -> None:
         settings = page._fig_settings_layout.parentWidget()
         tables = [
             table for table in settings.findChildren(QTableWidget)
-            if table.columnCount() == 6
+            if table.columnCount() == 9
         ]
         harness.eq(len(tables), 1, "multi image shows one Channels table")
         table = tables[0]
         harness.eq(
-            [table.horizontalHeaderItem(i).text() for i in range(6)],
-            ["Show", "Parameter", "Color", "Min", "Max", "Name"],
+            [table.horizontalHeaderItem(i).text() for i in range(9)],
+            ["Show", "Parameter", "Palette", "Transp", "Color", "Min",
+             "Max", "Name", "Alpha"],
         )
         harness.eq(table.rowCount(), 1)
         harness.eq(table.item(0, 1).text(), "Channel 1")
@@ -1344,7 +1345,7 @@ def multi_image_channels() -> None:
         for plot in page._fig_plots[:2]:
             harness.check(plot["layers"][0].get("visible"), "show applied")
 
-        min_edit = table.cellWidget(0, 3)
+        min_edit = table.cellWidget(0, 5)
         min_edit.setText("5")
         min_edit.editingFinished.emit()
         harness.pump(150)
@@ -1374,7 +1375,7 @@ def multi_image_channels() -> None:
             _widgets_picker._pick_items_dialog = original_picker
         tables = [
             table for table in settings.findChildren(QTableWidget)
-            if table.columnCount() == 6
+            if table.columnCount() == 9
         ]
         table = tables[0]
         harness.eq(table.rowCount(), 2, "add channels grew the union")
@@ -1395,7 +1396,7 @@ def multi_image_channels() -> None:
         harness.pump(250)
         tables = [
             table for table in settings.findChildren(QTableWidget)
-            if table.columnCount() == 6
+            if table.columnCount() == 9
         ]
         harness.eq(tables[0].rowCount(), 1, "remove dropped the channel")
         for plot in page._fig_plots[:2]:
@@ -1422,13 +1423,13 @@ def image_layer_color() -> None:
         harness.pump(500)
         tables = [
             table for table in page.findChildren(QTableWidget)
-            if table.columnCount() == 6
-            and table.horizontalHeaderItem(2) is not None
-            and table.horizontalHeaderItem(2).text() == "Color"
+            if table.columnCount() == 9
+            and table.horizontalHeaderItem(4) is not None
+            and table.horizontalHeaderItem(4).text() == "Color"
         ]
         harness.check(len(tables) == 1, f"image layer tables: {len(tables)}")
         table = tables[0]
-        button = table.cellWidget(0, 2)
+        button = table.cellWidget(0, 4)
         harness.check(button is not None)
         harness.check(
             tuple(page._fig_plots[0]["layers"][0]["color"]) != (3, 200, 50)
@@ -1635,6 +1636,403 @@ def colour_swatch_tooltip_stays_light() -> None:
         QApplication.processEvents()
     finally:
         _close(window)
+
+
+# ---------------------------------------------------------------------------
+# Random labels palette (mask / label values)
+# ---------------------------------------------------------------------------
+
+def _label_colors():
+    from smage.widgets import colormap as _widgets_colormap
+
+    return _widgets_colormap._label_palette_colors()
+
+
+@harness.case("mod.figure.label_palette", "L4", "figure", tags=("fast",))
+def label_palette_definition() -> None:
+    """24 stable colours; neighbours differ; values map by value mod 24."""
+    from smage.widgets import colormap as _widgets_colormap
+
+    colors = _widgets_colormap._label_palette_colors()
+    harness.eq(len(colors), _widgets_colormap.LABEL_COLOR_COUNT)
+    harness.eq(colors, _widgets_colormap._label_palette_colors(),
+               "the colour table must be deterministic")
+    for index in range(len(colors) - 1):
+        harness.check(
+            colors[index] != colors[index + 1],
+            f"labels {index} and {index + 1} share a colour",
+        )
+    for rgb in colors:
+        luminance = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+        harness.check(luminance <= 205, f"colour too light: {rgb}")
+
+    cmap = _widgets_colormap._figure_colormap(
+        _widgets_colormap.LABEL_PALETTE
+    )
+    harness.eq(len(cmap.label_colors), len(colors))
+
+    indices, finite = _widgets_colormap._label_indices(
+        np.array([0.0, 1.0, 23.0, 24.0, 25.0, -1.0, np.nan])
+    )
+    harness.eq(
+        indices.tolist()[:6],
+        [0, 1, 23, 0, 1, 23],
+        "colour index is value mod 24 and ignores the data range",
+    )
+    harness.check(not bool(finite[-1]), "NaN is not a label")
+    harness.eq(
+        _widgets_colormap._label_transparent_mask(
+            np.array([0.0, 1.0, 0.4, 2.0]), 0
+        ).tolist(),
+        [True, False, True, False],
+    )
+    harness.eq(
+        _widgets_colormap._label_transparent_mask(
+            np.array([0.0, 1.0]), None
+        ).tolist(),
+        [False, False],
+        "no transparent value hides nothing",
+    )
+
+
+def _mask_project(case_id: str, rows: int = 30):
+    import pandas as pd
+
+    task = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project = harness.new_project(case_id, rows=rows, tasks=[task])
+    parquet = project.data_dir / "case.parquet"
+    frame = pd.read_parquet(parquet)
+    frame["mask"] = (np.arange(len(frame)) % 6).astype("int64")
+    frame.to_parquet(parquet, index=False)
+    columns = project.load_columns()
+    columns["case.parquet"] = list(frame.columns)
+    project.save_columns(columns)
+    project.save()
+    window = harness.new_window()
+    harness.open_project(window, project)
+    window._open_module("fig-1", "figure", "Figure")
+    harness.pump(400)
+    return window, window.tabs.currentWidget(), list(frame["mask"])
+
+
+@harness.case("mod.figure.label_scatter", "L4", "figure", tags=("fast",))
+def label_scatter_colors() -> None:
+    """Scatter colours follow the label value; the transparent value is hidden."""
+    import pyqtgraph as pg
+
+    from smage.widgets import colormap as _widgets_colormap
+
+    window, page, masks = _mask_project("figure_label_scatter")
+    try:
+        ctx = window._ctx
+        _figure_page._figure_add_plot(ctx, page, "scatter")
+        harness.pump(350)
+        plot = page._fig_plots[0]
+        plot["color_mode"] = "parameter"
+        plot["color_param"] = "mask"
+        plot["palette"] = _widgets_colormap.LABEL_PALETTE
+        plot["label_transparent"] = 0
+        _figure_page._figure_refresh_all(ctx, page)
+        harness.pump(500)
+
+        widget = page._fig_cards[0].plot_widget()
+        item = next(
+            item for item in widget.items()
+            if isinstance(item, pg.ScatterPlotItem)
+        )
+        brushes = np.atleast_1d(item.data["brush"]).tolist()
+        xs = np.asarray(item.data["x"], dtype="float64")
+        colors = _label_colors()
+        harness.eq(len(brushes), len(masks))
+        for position in range(len(masks)):
+            # Points are drawn in the pool's stable order, so read the label
+            # from the drawn x value (x equals the row index here).
+            value = int(round(float(xs[position]))) % 6
+            red, green, blue, alpha = brushes[position].color().getRgb()
+            if value == 0:
+                harness.eq(alpha, 0, f"label 0 is transparent at {position}")
+                continue
+            harness.eq(
+                (red, green, blue), tuple(colors[int(value) % len(colors)]),
+                f"label {value} at {position}",
+            )
+            harness.eq(alpha, 200)
+    finally:
+        _close(window)
+
+
+@harness.case("mod.figure.label_image", "L4", "figure", tags=("fast",))
+def label_image_layer() -> None:
+    """An image layer with Random labels colours pixels by value mod 24."""
+    import pandas as pd
+
+    from smage.widgets import colormap as _widgets_colormap
+
+    task = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, parquet = e2e.image_project(
+        "figure_label_image", tasks=[task]
+    )
+    frame = pd.read_parquet(parquet)
+    frame["Mask"] = ((frame["x"].to_numpy() // 5) % 6).astype("int64")
+    frame.to_parquet(parquet, index=False)
+    columns = project.load_columns()
+    columns[Path(parquet).name] = list(frame.columns)
+    project.save_columns(columns)
+    project.save()
+    _build_image_index_files(parquet)
+
+    window = e2e.open_window(project)
+    try:
+        page = e2e.open_page(window, "fig-1", "figure", "Figure")
+        ctx = window._ctx
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.pump(350)
+        settings = page._fig_settings_layout.parentWidget()
+
+        def find_table():
+            return next(
+                table for table in settings.findChildren(QTableWidget)
+                if table.columnCount() == 9
+            )
+
+        table = find_table()
+        harness.check(
+            table.isColumnHidden(3),
+            "the Transp column stays hidden without a label palette",
+        )
+        parameter_combo = table.cellWidget(0, 1)
+        parameter_combo.setCurrentIndex(parameter_combo.findText("Mask"))
+        harness.pump(300)
+        table = find_table()
+        palette_combo = table.cellWidget(0, 2)
+        palette_combo.setCurrentIndex(
+            palette_combo.findData(_widgets_colormap.LABEL_PALETTE)
+        )
+        harness.pump(400)
+
+        table = find_table()
+        harness.check(
+            not table.isColumnHidden(3),
+            "the Transp column appears for a Random labels layer",
+        )
+        harness.check(
+            not table.cellWidget(0, 4).isEnabled(),
+            "the colour swatch is disabled for a palette layer",
+        )
+        harness.check(
+            not table.cellWidget(0, 5).isEnabled(),
+            "Min is disabled for a Random labels layer",
+        )
+        transparent_edit = table.cellWidget(0, 3)
+        harness.check(transparent_edit.isEnabled())
+        transparent_edit.setText("0")
+        transparent_edit.editingFinished.emit()
+        harness.pump(400)
+        harness.eq(
+            page._fig_plots[0]["layers"][0].get("label_transparent"), 0.0
+        )
+
+        widget = page._fig_cards[0].plot_widget()
+        harness.wait_for(
+            lambda: getattr(widget, "_img_data", None) is not None,
+            timeout=20,
+            message="the label image raster",
+        )
+        rgba = widget._img_data
+        colors = _label_colors()
+        expected = {(0, 0, 0)} | {
+            tuple(colors[value % len(colors)]) for value in range(1, 6)
+        }
+        found = {
+            tuple(int(c) for c in rgba[0, x, :3])
+            for x in range(0, rgba.shape[1], 2)
+        }
+        harness.check(
+            found <= expected,
+            f"unexpected image colours: {sorted(found - expected)}",
+        )
+        harness.check(
+            (0, 0, 0) in found,
+            "label 0 pixels stay transparent (black background)",
+        )
+        harness.check(len(found) >= 3, f"labels were not coloured: {found}")
+        if rgba.shape[0] >= 2 and rgba.shape[1] >= 12:
+            harness.eq(tuple(int(c) for c in rgba[0, 1, :3]), (0, 0, 0))
+            harness.eq(
+                tuple(int(c) for c in rgba[0, 6, :3]), tuple(colors[1])
+            )
+            harness.eq(
+                tuple(int(c) for c in rgba[0, 11, :3]), tuple(colors[2])
+            )
+    finally:
+        e2e.close_window(window)
+
+
+@harness.case("mod.figure.label_multi", "L4", "figure", tags=("fast",))
+def label_palette_multi_selection() -> None:
+    """The combined Channels table applies a palette to every selected image."""
+    import pandas as pd
+
+    from smage.widgets import colormap as _widgets_colormap
+
+    task = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, parquet = e2e.image_project(
+        "figure_label_multi", tasks=[task]
+    )
+    frame = pd.read_parquet(parquet)
+    frame["Mask"] = ((frame["x"].to_numpy() // 5) % 6).astype("int64")
+    frame.to_parquet(parquet, index=False)
+    columns = project.load_columns()
+    columns[Path(parquet).name] = list(frame.columns)
+    project.save_columns(columns)
+    project.save()
+    _build_image_index_files(parquet)
+
+    window = e2e.open_window(project)
+    try:
+        page = e2e.open_page(window, "fig-1", "figure", "Figure")
+        ctx = window._ctx
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.pump(250)
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.pump(250)
+        for plot in page._fig_plots[:2]:
+            layer = plot["layers"][0]
+            layer["parameter"] = "Mask"
+            layer["name"] = "Mask"
+        _figure_page._figure_set_selection(ctx, page, [0, 1])
+        harness.pump(350)
+        settings = page._fig_settings_layout.parentWidget()
+
+        def find_table():
+            return next(
+                table for table in settings.findChildren(QTableWidget)
+                if table.columnCount() == 9
+            )
+
+        table = find_table()
+        harness.check(table.isColumnHidden(3))
+        row = next(
+            index for index in range(table.rowCount())
+            if table.item(index, 1) is not None
+            and table.item(index, 1).text() == "Mask"
+        )
+        palette_combo = table.cellWidget(row, 2)
+        palette_combo.setCurrentIndex(
+            palette_combo.findData(_widgets_colormap.LABEL_PALETTE)
+        )
+        harness.pump(450)
+
+        table = find_table()
+        harness.check(
+            not table.isColumnHidden(3),
+            "the Transp column appears in the combined table",
+        )
+        for plot in page._fig_plots[:2]:
+            layer = next(
+                l for l in plot["layers"] if l.get("parameter") == "Mask"
+            )
+            harness.eq(
+                layer.get("palette"), _widgets_colormap.LABEL_PALETTE
+            )
+        row = next(
+            index for index in range(table.rowCount())
+            if table.item(index, 1) is not None
+            and table.item(index, 1).text() == "Mask"
+        )
+        edit = table.cellWidget(row, 3)
+        harness.check(edit.isEnabled())
+        edit.setText("0")
+        edit.editingFinished.emit()
+        harness.pump(350)
+        for plot in page._fig_plots[:2]:
+            layer = next(
+                l for l in plot["layers"] if l.get("parameter") == "Mask"
+            )
+            harness.eq(layer.get("label_transparent"), 0.0)
+        alpha_edit = table.cellWidget(row, 8)
+        harness.check(alpha_edit is not None, "the Alpha column is missing")
+        harness.eq(alpha_edit.text(), "1")
+        alpha_edit.setText("0.4")
+        alpha_edit.editingFinished.emit()
+        harness.pump(300)
+        for plot in page._fig_plots[:2]:
+            layer = next(
+                l for l in plot["layers"] if l.get("parameter") == "Mask"
+            )
+            harness.eq(layer.get("alpha"), 0.4)
+    finally:
+        e2e.close_window(window)
+
+
+@harness.case("mod.figure.image_layer_alpha", "L4", "figure", tags=("fast",))
+def image_layer_alpha_and_widths() -> None:
+    """Alpha scales a layer's contribution; channel columns can be dragged."""
+    from PySide6.QtWidgets import QHeaderView, QTableWidget
+
+    task = harness.task_def("figure", task_id="fig-1", name="Figure")
+    project, _parquet = e2e.image_project(
+        "figure_layer_alpha", tasks=[task]
+    )
+    window = e2e.open_window(project)
+    try:
+        page = e2e.open_page(window, "fig-1", "figure", "Figure")
+        ctx = window._ctx
+        _figure_page._figure_add_plot(ctx, page, "image")
+        harness.pump(350)
+        settings = page._fig_settings_layout.parentWidget()
+
+        def find_table():
+            return next(
+                table for table in settings.findChildren(QTableWidget)
+                if table.columnCount() == 9
+            )
+
+        table = find_table()
+        alpha_edit = table.cellWidget(0, 8)
+        harness.check(alpha_edit is not None, "the Alpha column is missing")
+        harness.eq(alpha_edit.text(), "1", "alpha defaults to 1")
+
+        widget = page._fig_cards[0].plot_widget()
+        harness.wait_for(
+            lambda: getattr(widget, "_img_data", None) is not None,
+            timeout=20,
+            message="the image raster",
+        )
+        before = tuple(int(c) for c in widget._img_data[7, 7, :3])
+
+        alpha_edit.setText("0.5")
+        alpha_edit.editingFinished.emit()
+        harness.pump(500)
+        harness.eq(page._fig_plots[0]["layers"][0].get("alpha"), 0.5)
+        after = tuple(int(c) for c in widget._img_data[7, 7, :3])
+        harness.check(
+            all(abs(a - b * 0.5) <= 1 for a, b in zip(after, before)),
+            f"alpha 0.5 scales the layer: before={before} after={after}",
+        )
+
+        # Out-of-range input is clamped to 0..1.
+        alpha_edit.setText("2")
+        alpha_edit.editingFinished.emit()
+        harness.pump(250)
+        harness.eq(page._fig_plots[0]["layers"][0].get("alpha"), None)
+        harness.eq(alpha_edit.text(), "1")
+
+        # Every column is draggable and the width survives a settings rebuild.
+        header = table.horizontalHeader()
+        harness.eq(
+            header.sectionResizeMode(1), QHeaderView.ResizeMode.Interactive,
+            "channel columns must be user-resizable",
+        )
+        table.setColumnWidth(1, 137)
+        harness.pump(80)
+        _figure_page._figure_rebuild_settings(ctx, page)
+        harness.pump(350)
+        table = find_table()
+        harness.eq(table.columnWidth(1), 137, "the dragged width is kept")
+        _widgets_plot_renderer._IMAGE_CHANNEL_WIDTHS.pop("Parameter", None)
+    finally:
+        e2e.close_window(window)
 
 
 if __name__ == "__main__":

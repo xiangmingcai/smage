@@ -59,6 +59,7 @@ nav:
       - Aggregation: modules/aggregation.md
       - Gating: modules/gating.md
       - Map: modules/map.md
+      - Append: modules/append.md
       - Gate2Col: modules/gate2col.md
       - Calculation: modules/calculation.md
       - Region: modules/region.md

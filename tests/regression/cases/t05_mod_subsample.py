@@ -9,6 +9,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import harness  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from smage.data import sampling as _data_sampling
 from smage.modules.subsample import page as _subsample_page
 
@@ -307,6 +308,323 @@ def stale_gate_filters_are_healed() -> None:
             page._subs_dirty,
             "a re-attached sampling gate is marked as unsaved",
         )
+    finally:
+        _close(window)
+
+
+def _add_file(project, name: str, rows: int = 100, seed: int = 7) -> str:
+    """Add a second parquet file to a project that is already open."""
+    frame = harness.base_frame(rows, seed)
+    path = project.data_dir / f"{name}.parquet"
+    frame.to_parquet(path, index=False)
+    column_index = project.load_columns()
+    column_index[path.name] = list(frame.columns)
+    project.save_columns(column_index)
+    project.workflow["tasks"][0]["params"]["processed"].append({
+        "name": f"{name}.fcs",
+        "source": f"C:/data/{name}.fcs",
+        "parquet": str(path),
+        "rows": int(len(frame)),
+    })
+    project.save()
+    return str(path)
+
+
+def _cell(table, row: int, column: int) -> str:
+    item = table.item(row, column)
+    return "" if item is None else item.text()
+
+
+@harness.case("mod.subsample.estimate", "L4", "subsample", tags=("fast",))
+def estimate_is_explicit() -> None:
+    window, _project, page, parquet = _open("subsample_estimate")
+    try:
+        ctx = window._ctx
+        _configure(page, parquet, count=10)
+        _subsample_page._subs_refresh(ctx, page)
+
+        table = page._subs_table
+        harness.eq(table.columnCount(), 5)
+        harness.eq(table.rowCount(), 1)
+        harness.eq(
+            table.horizontalHeaderItem(1).text(), "File"
+        )
+        # Nothing is read on open or on a settings change.
+        harness.check(not page._subs_estimate_timer.isActive())
+        harness.eq(page._subs_estimate, {})
+        harness.eq(_cell(table, 0, 2), "—", "original points before Estimate")
+        harness.eq(_cell(table, 0, 3), "—", "in-gates before Estimate")
+        harness.eq(_cell(table, 0, 4), "—", "sampled before Estimate")
+        harness.check(
+            table.item(0, 0).checkState() == Qt.CheckState.Checked,
+            "files start checked for estimation",
+        )
+        harness.check(
+            page._subs_check_all.checkState() == Qt.CheckState.Checked
+        )
+
+        _subsample_page._subs_estimate_start(ctx, page)
+        harness.check(page._subs_estimate_running)
+        harness.wait_for(
+            lambda: not page._subs_estimate_running,
+            timeout=30,
+            message="the estimate pass",
+        )
+        harness.eq(_cell(table, 0, 2), "100")
+        harness.eq(_cell(table, 0, 3), "—", "no gate filter is selected")
+        harness.eq(_cell(table, 0, 4), "10")
+        harness.contains(page._subs_estimate_status.text(), "Estimated 1")
+        # The sampled count is editable once the size is known.
+        harness.check(
+            table.item(0, 4).flags() & Qt.ItemFlag.ItemIsEditable
+        )
+    finally:
+        _close(window)
+
+
+@harness.case(
+    "mod.subsample.estimate_checked", "L4", "subsample", tags=("fast",)
+)
+def estimate_only_checked_files() -> None:
+    window, project, page, parquet = _open("subsample_checked")
+    try:
+        ctx = window._ctx
+        second = _add_file(project, "second", rows=50)
+        _configure(page, parquet, count=10)
+        page._subs_params["files"] = [parquet, second]
+        _subsample_page._subs_refresh(ctx, page)
+        table = page._subs_table
+        harness.eq(table.rowCount(), 2)
+
+        # Clearing a row excludes it from Estimate but not from sampling.
+        table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
+        harness.check(second not in page._subs_checked)
+        harness.check(
+            page._subs_check_all.checkState()
+            == Qt.CheckState.PartiallyChecked
+        )
+        _subsample_page._subs_estimate_start(ctx, page)
+        page._subs_estimate_timer.stop()
+        _subsample_page._subs_estimate_tick(ctx, page)
+        harness.check(
+            not page._subs_estimate_running,
+            "only the checked file had to be evaluated",
+        )
+        harness.eq(_cell(table, 0, 2), "100")
+        harness.eq(_cell(table, 1, 2), "—", "the unchecked file was read")
+
+        # The header checkbox checks every row again; Estimate then reads only
+        # the file that is still missing.
+        _subsample_page._subs_check_all(ctx, page, True)
+        harness.eq(page._subs_checked, {parquet, second})
+        harness.check(
+            page._subs_check_all.checkState() == Qt.CheckState.Checked
+        )
+        _subsample_page._subs_estimate_start(ctx, page)
+        page._subs_estimate_timer.stop()
+        harness.eq(page._subs_estimate_queue, [second])
+        _subsample_page._subs_estimate_tick(ctx, page)
+        harness.check(not page._subs_estimate_running)
+        harness.eq(_cell(table, 1, 2), "50")
+    finally:
+        _close(window)
+
+
+@harness.case(
+    "mod.subsample.estimate_pause", "L4", "subsample", tags=("fast",)
+)
+def pause_continue_and_cancel() -> None:
+    window, project, page, parquet = _open("subsample_pause")
+    try:
+        ctx = window._ctx
+        second = _add_file(project, "second", rows=50)
+        _configure(page, parquet, count=10)
+        page._subs_params["files"] = [parquet, second]
+        _subsample_page._subs_refresh(ctx, page)
+
+        _subsample_page._subs_estimate_start(ctx, page)
+        page._subs_estimate_timer.stop()  # drive the ticks by hand
+        harness.check(page._subs_estimate_btn.isEnabled() is False)
+        harness.check(page._subs_pause_btn.isEnabled())
+        _subsample_page._subs_estimate_tick(ctx, page)
+        _subsample_page._subs_estimate_pause(ctx, page)
+        harness.check(page._subs_estimate_paused)
+        harness.check(not page._subs_estimate_timer.isActive())
+        harness.check(page._subs_continue_btn.isEnabled())
+        harness.check(not page._subs_pause_btn.isEnabled())
+        harness.contains(page._subs_estimate_status.text(), "Paused at 1/2")
+        harness.eq(len(page._subs_estimate_queue), 1)
+
+        _subsample_page._subs_estimate_continue(ctx, page)
+        harness.check(not page._subs_estimate_paused)
+        harness.check(page._subs_estimate_timer.isActive())
+        page._subs_estimate_timer.stop()
+        _subsample_page._subs_estimate_tick(ctx, page)
+        harness.check(not page._subs_estimate_running)
+        harness.contains(page._subs_estimate_status.text(), "Estimated 2")
+        harness.check(not page._subs_cancel_btn.isEnabled())
+
+        # Cancel keeps the evaluated values and clears the queue.
+        page._subs_estimate = {}
+        _subsample_page._subs_refresh(ctx, page)
+        _subsample_page._subs_estimate_start(ctx, page)
+        page._subs_estimate_timer.stop()
+        _subsample_page._subs_estimate_tick(ctx, page)
+        _subsample_page._subs_estimate_cancel(ctx, page)
+        harness.check(not page._subs_estimate_running)
+        harness.check(not page._subs_cancel_btn.isEnabled())
+        harness.contains(page._subs_estimate_status.text(), "Canceled at 1/2")
+        harness.eq(len(page._subs_estimate), 1)
+        harness.eq(_cell(page._subs_table, 1, 2), "—")
+        harness.check(page._subs_estimate_btn.isEnabled())
+
+        # Estimate after a cancel only computes the missing file.
+        _subsample_page._subs_estimate_start(ctx, page)
+        page._subs_estimate_timer.stop()
+        harness.eq(len(page._subs_estimate_queue), 1)
+        _subsample_page._subs_estimate_tick(ctx, page)
+        harness.eq(len(page._subs_estimate), 2)
+    finally:
+        _close(window)
+
+
+@harness.case(
+    "mod.subsample.gate_invalidates", "L4", "subsample", tags=("fast",)
+)
+def changing_gates_keeps_original_counts() -> None:
+    window, _project, page, parquet = _open_gated("subsample_invalidate")
+    try:
+        ctx = window._ctx
+        params = page._subs_params
+        params["files"] = [parquet]
+        params["basis"] = "per_file"
+        params["unit"] = "points"
+        params["count"] = 10
+        params["gate_filters"] = [{"task_id": "g-1", "gate_id": "low"}]
+        _subsample_page._subs_refresh(ctx, page)
+
+        _subsample_page._subs_estimate_start(ctx, page)
+        page._subs_estimate_timer.stop()
+        _subsample_page._subs_estimate_tick(ctx, page)
+        table = page._subs_table
+        harness.eq(_cell(table, 0, 2), "200")
+        eligible = int(_cell(table, 0, 3))
+        harness.eq(
+            eligible,
+            int(_data_sampling._subsample_eligible_count(
+                ctx, page._subs_task_def, parquet, params=params
+            )),
+        )
+
+        # Removing the filter drops only the in-gate value.
+        params["gate_filters"] = []
+        _subsample_page._subs_refresh(ctx, page)
+        harness.eq(_cell(table, 0, 2), "200", "the original count was lost")
+        harness.eq(_cell(table, 0, 3), "—")
+        harness.eq(_cell(table, 0, 4), "10", "sampling does not need gates")
+    finally:
+        _close(window)
+
+
+@harness.case(
+    "mod.subsample.estimate_persist", "L4", "subsample", tags=("fast",)
+)
+def estimates_survive_reopen() -> None:
+    window, project, page, parquet = _open("subsample_persist")
+    try:
+        ctx = window._ctx
+        _configure(page, parquet, count=10)
+        _subsample_page._subs_refresh(ctx, page)
+        _subsample_page._subs_estimate_start(ctx, page)
+        page._subs_estimate_timer.stop()
+        _subsample_page._subs_estimate_tick(ctx, page)
+        harness.eq(_cell(page._subs_table, 0, 2), "100")
+        path = _data_sampling._subsample_estimates_path(
+            ctx, page._subs_task_id
+        )
+        harness.check(
+            path is not None and path.is_file(),
+            "the evaluated counts were not written next to the module",
+        )
+        page._subs_task_def["params"] = page._subs_params
+        ctx.project.save()
+    finally:
+        _close(window)
+
+    window = harness.new_window()
+    try:
+        harness.open_project(window, project)
+        window._open_module("sub-1", "subsample", "Subsample")
+        harness.pump(320)
+        page = window.tabs.currentWidget()
+        harness.eq(
+            _cell(page._subs_table, 0, 2), "100",
+            "the saved original count was not reused",
+        )
+        harness.eq(_cell(page._subs_table, 0, 4), "10")
+        harness.check(
+            not page._subs_estimate_timer.isActive(),
+            "reopening must not start reading the files",
+        )
+    finally:
+        _close(window)
+
+
+@harness.case(
+    "mod.subsample.estimate_persist_gate", "L4", "subsample", tags=("fast",)
+)
+def gated_estimates_survive_and_invalidate() -> None:
+    window, project, page, parquet = _open_gated("subsample_persist_gate")
+    try:
+        ctx = window._ctx
+        params = page._subs_params
+        params["files"] = [parquet]
+        params["basis"] = "per_file"
+        params["unit"] = "points"
+        params["count"] = 10
+        params["gate_filters"] = [{"task_id": "g-1", "gate_id": "low"}]
+        _subsample_page._subs_refresh(ctx, page)
+        _subsample_page._subs_estimate_start(ctx, page)
+        page._subs_estimate_timer.stop()
+        _subsample_page._subs_estimate_tick(ctx, page)
+        eligible = int(_cell(page._subs_table, 0, 3))
+        page._subs_task_def["params"] = params
+        ctx.project.save()
+    finally:
+        _close(window)
+
+    window = harness.new_window()
+    try:
+        harness.open_project(window, project)
+        window._open_module("sub-1", "subsample", "Subsample")
+        harness.pump(320)
+        page = window.tabs.currentWidget()
+        harness.eq(_cell(page._subs_table, 0, 2), "200")
+        harness.eq(_cell(page._subs_table, 0, 3), str(eligible))
+        harness.eq(_cell(page._subs_table, 0, 4), str(min(eligible, 10)))
+    finally:
+        _close(window)
+
+    # Moving the gate invalidates only the saved in-gate count.
+    gates_path = project.path / "Module" / "g-1" / "gates.json"
+    data = json.loads(gates_path.read_text(encoding="utf-8"))
+    for gate in data["gates"]:
+        if gate["id"] == "low":
+            gate["x2"] = 150.0
+    gates_path.write_text(json.dumps(data), encoding="utf-8")
+
+    window = harness.new_window()
+    try:
+        harness.open_project(window, project)
+        window._open_module("sub-1", "subsample", "Subsample")
+        harness.pump(320)
+        page = window.tabs.currentWidget()
+        harness.eq(
+            _cell(page._subs_table, 0, 2), "200",
+            "a gate edit dropped the original count too",
+        )
+        harness.eq(_cell(page._subs_table, 0, 3), "—")
+        harness.eq(_cell(page._subs_table, 0, 4), "—")
     finally:
         _close(window)
 

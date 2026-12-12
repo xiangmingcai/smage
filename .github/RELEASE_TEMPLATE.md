@@ -2,12 +2,20 @@
 
 ## Highlights
 
-- Copied branches no longer keep using the **source Gating module's** gates:
-  Region (table) and Figure preview filters/overlay layers follow the pasted
-  Gating task, and a rebuilt gate tree is followed by gate name.
-- **Gate2Col** rules, **Subsample** gate filters and **Region Size** Region
-  selections are remapped when a branch is pasted and healed when the module
-  opens, so downstream results use the copied branch.
+- New **Append** module: add columns from an external CSV file to the
+  internal table files, matched on a key column. The new columns are exposed
+  to every downstream module; files left unticked keep their earlier columns.
+- **Calculation** gains a **Boolean** row type (AND, OR, NOT, XOR, NAND,
+  NOR) over 0/1 channels; non-zero counts as true and missing values as
+  false.
+- **Random labels** palette for mask and label channels, with a **Transparent
+  value** field, in Figure scatter plots, Region (table), image layers and
+  Heatmap. Figure image channels also gain an **Alpha** column and draggable
+  column widths.
+- **Subsample** no longer reads file sizes and gate counts automatically:
+  an **Estimate** pass fills the Sampling table (with Pause / Continue /
+  Cancel), every selected file is still sampled, and evaluated counts are
+  saved with the module and reused on reopen.
 
 ## Downloads
 

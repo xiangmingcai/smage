@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.9.8`; modules and
+> **Status:** early development. The current release is `0.10.1`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,16 +17,18 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.9.8
+## What's new in 0.10.1
 
-- Copied branches no longer keep using the **source Gating module's** gates:
-  Region (table) and Figure preview filters/overlay layers follow the pasted
-  Gating task, and a rebuilt gate tree is followed by gate name.
-- **Gate2Col** rules, **Subsample** gate filters and **Region Size** Region
-  selections are remapped when a branch is pasted and healed when the module
-  opens, so downstream results use the copied branch.
-- Region (table)'s Filter works for Scatter as well as Overlay; Figure's
-  Filter covers every plot type.
+- **Append** module: add columns from an external CSV to the internal table
+  files, matched on a key column, and expose them to every downstream module.
+- **Calculation** gains **Boolean** rows (AND, OR, NOT, XOR, NAND, NOR).
+- **Random labels** palette for mask and label channels, with a per-plot or
+  per-layer **Transparent value**; Figure image channels also gain an **Alpha**
+  column and draggable column widths.
+- **Subsample** no longer reads file sizes and gate counts automatically: an
+  **Estimate** pass fills the Sampling table (with Pause / Continue / Cancel),
+  and the evaluated counts are saved with the module and reused on reopen.
+- **Append** column names follow the chosen external column.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -46,7 +48,7 @@ see the data produced by the ones above them.
 | Regions | Region (image regions), Region (table) (regions in a two-column plane) |
 | Image analysis | Segmentation (Cellpose, StarDist, classical thresholding), Region (Signal Expansion) |
 | Analyse | Region Size (area per Region: pixels, events or coordinate area) |
-| Features | Aggregation (aggregate per class), Map, Gate2Col |
+| Features | Aggregation (aggregate per class), Map, Append (external CSV columns), Gate2Col |
 | Computation | Cluster, Dimensionality Reduction, Data Clean |
 | Output | Figure, Heatmap, Export |
 
@@ -70,7 +72,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.9.8 was released. Use a **Python 3.11** environment
+were current when Smage 0.10.1 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

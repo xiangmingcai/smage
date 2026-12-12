@@ -26,7 +26,10 @@ from smage.core.settings import (
     TOOLTIP_QSS, _default_palette, _plot_background, _setting,
 )
 from smage.runlog import runlog
-from smage.widgets.colormap import _figure_colormap
+from smage.widgets.colormap import (
+    _figure_colormap, _is_label_palette, _label_indices,
+    _label_transparent_mask, _palette_names,
+)
 from smage.widgets.controls import (
     _LogStepSpinBox, _NoWheelComboBox, _NoWheelSpinBox,
 )
@@ -74,6 +77,47 @@ def _figure_status_title(plot_widget, text, **kwargs) -> None:
     plot_widget._display_signature = None
 
 
+# Image channel table columns and their default widths.  The widths are the
+# ones the user last dragged them to (kept for the session).
+IMAGE_CHANNEL_COLUMNS = [
+    "Show", "Parameter", "Palette", "Transp", "Color", "Min", "Max",
+    "Name", "Alpha",
+]
+_IMAGE_CHANNEL_DEFAULT_WIDTHS = [24, 60, 60, 40, 30, 38, 38, 40, 36]
+_IMAGE_CHANNEL_WIDTHS: dict[str, int] = {}
+
+
+def _apply_image_channel_widths(table) -> None:
+    """Restore the last dragged widths (defaults for columns never dragged)."""
+    for index, name in enumerate(IMAGE_CHANNEL_COLUMNS):
+        width = int(_IMAGE_CHANNEL_WIDTHS.get(
+            name, _IMAGE_CHANNEL_DEFAULT_WIDTHS[index]
+        ))
+        if width <= 0:
+            # Hiding a column reports width 0; never keep that as its width.
+            width = int(_IMAGE_CHANNEL_DEFAULT_WIDTHS[index])
+        table.setColumnWidth(index, width)
+
+
+def _bind_image_channel_widths(table) -> None:
+    """Make every image-channel column draggable and restore its width."""
+    header = table.horizontalHeader()
+    header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+    _apply_image_channel_widths(table)
+    if getattr(table, "_image_widths_bound", False):
+        return
+    table._image_widths_bound = True
+
+    def on_resized(index, _old, new):
+        if not 0 <= index < len(IMAGE_CHANNEL_COLUMNS):
+            return
+        if table.isColumnHidden(index) or int(new) <= 0:
+            return
+        _IMAGE_CHANNEL_WIDTHS[IMAGE_CHANNEL_COLUMNS[index]] = int(new)
+
+    header.sectionResized.connect(on_resized)
+
+
 IMAGE_LAYER_COLORS = [
     (0, 0, 255),      # blue
     (0, 255, 0),      # green
@@ -89,6 +133,23 @@ IMAGE_LAYER_COLORS = [
 # of the visible axis, so points and bars do not touch the frame. Image plots
 # keep their exact extent (aspect-locked pixels).
 FIGURE_AXIS_MARGIN = 0.05
+
+def _image_legend_color(layer) -> tuple:
+    """Swatch colour for one image layer (a palette's first/middle colour)."""
+    palette = layer.get("palette")
+    if palette:
+        try:
+            cmap = _figure_colormap(palette)
+            label_colors = getattr(cmap, "label_colors", None)
+            if label_colors:
+                return tuple(int(c) for c in label_colors[0])
+            lut = cmap.getLookupTable(0.0, 1.0, 16)
+            middle = lut[len(lut) // 2]
+            return tuple(int(c) for c in middle[:3])
+        except Exception:  # noqa: BLE001 - fall back to the plain colour
+            pass
+    return tuple(layer.get("color", (255, 255, 255)))
+
 
 class _FigureLegendWidget(QFrame):
     """A compact colour legend shown beside an image plot."""
@@ -116,6 +177,7 @@ class _FigureLegendWidget(QFrame):
             (
                 str(layer.get("name") or layer.get("parameter") or ""),
                 tuple(layer.get("color", (255, 255, 255))),
+                str(layer.get("palette") or ""),
             )
             for layer in layers
         )
@@ -128,7 +190,7 @@ class _FigureLegendWidget(QFrame):
             if w is not None:
                 w.deleteLater()
         for layer in layers:
-            color = tuple(layer.get("color", (255, 255, 255)))
+            color = _image_legend_color(layer)
             name = str(layer.get("name") or layer.get("parameter") or "")
             row = QWidget()
             rh = QHBoxLayout(row)
@@ -1210,6 +1272,7 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
         # background is NaN instead of the pyramid's 0.
         norm = np.nan_to_num(norm, nan=0.0, posinf=1.0, neginf=0.0)
         norm = np.clip(norm, 0.0, 1.0)
+        cov = None
         if frac is not None:
             cov = (frac >= 0.5).astype("float64")
             norm = norm * cov
@@ -1219,7 +1282,48 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
             elif cov.shape == mask_accum.shape:
                 mask_accum = np.maximum(mask_accum, cov)
         color = tuple(layer.get("color", (255, 255, 255)))
-        rasters.append((norm, color, rect))
+        try:
+            layer_alpha = float(layer.get("alpha", 1.0))
+        except (TypeError, ValueError):
+            layer_alpha = 1.0
+        layer_alpha = max(0.0, min(1.0, layer_alpha))
+        palette_name = layer.get("palette")
+        cmap = _figure_colormap(palette_name) if palette_name else None
+        label_colors = getattr(cmap, "label_colors", None) if cmap else None
+        if label_colors:
+            # Discrete labels: colour by the value itself; `Transparent`
+            # names the value drawn invisible (empty = everything visible).
+            index, finite = _label_indices(chan)
+            hidden = _label_transparent_mask(
+                chan, layer.get("label_transparent")
+            )
+            colors_arr = np.asarray(label_colors, dtype="float64")[index]
+            alpha = np.where(finite & ~hidden, 1.0, 0.0)
+            if cov is not None:
+                alpha = alpha * cov
+            rasters.append({
+                "kind": "over", "rgb": colors_arr,
+                "alpha": alpha * layer_alpha, "rect": rect,
+            })
+        elif cmap is not None:
+            # A continuous palette replaces colour x brightness with a real
+            # gradient; the normalised value also acts as opacity, so dark
+            # areas stay as transparent as they were.
+            lut = np.asarray(
+                cmap.getLookupTable(0.0, 1.0, 256), dtype="float64"
+            )[:, :3]
+            index = np.clip(
+                np.rint(norm * 255.0).astype(np.int64), 0, 255
+            )
+            rasters.append({
+                "kind": "over", "rgb": lut[index],
+                "alpha": norm * layer_alpha, "rect": rect,
+            })
+        else:
+            rasters.append({
+                "kind": "add", "norm": norm, "color": color,
+                "alpha": layer_alpha, "rect": rect,
+            })
         rendered_layers.append({
             "parameter": channel,
             "color": color,
@@ -1267,10 +1371,22 @@ def _figure_render_image(ctx, plot_dict: dict, plot_widget, column_transforms=No
 
     height, width = ref_shape
     canvas = np.zeros((height, width, 3), dtype="float64")
-    for norm, color, _rect in rasters:
-        if norm.shape != ref_shape:
-            continue
-        canvas += norm[..., None] * np.asarray(color, dtype="float64")[None, None, :]
+    for entry in rasters:
+        if entry["kind"] == "add":
+            if entry["norm"].shape != ref_shape:
+                continue
+            canvas += (
+                entry["norm"][..., None]
+                * np.asarray(entry["color"], dtype="float64")[None, None, :]
+                * float(entry.get("alpha", 1.0))
+            )
+        else:
+            if entry["alpha"].shape != ref_shape:
+                continue
+            # Palette layers cover what is below them; a transparent label
+            # value leaves the composite untouched.
+            alpha = entry["alpha"][..., None]
+            canvas = canvas * (1.0 - alpha) + entry["rgb"] * alpha
     rgba = np.empty((height, width, 4), dtype=np.uint8)
     rgba[..., 0:3] = np.clip(canvas, 0.0, 255.0).astype(np.uint8)
     alpha = None
@@ -1493,6 +1609,58 @@ def _figure_scatter_color_settings(ctx, layout, plot_dict, plot_widget, columns,
         palette_combo.setEnabled(enabled)
         layout.addWidget(palette_combo)
 
+    # The label palette colours by integer value; one value can be hidden.
+    # Only meaningful when the points are coloured by a parameter.
+    transparent_row = None
+    transparent_edit = None
+    if (
+        palette_combo is not None
+        and plot_dict.get("color_mode") == "parameter"
+    ):
+        transparent_row = QWidget()
+        trow = QHBoxLayout(transparent_row)
+        trow.setContentsMargins(0, 0, 0, 0)
+        trow.setSpacing(6)
+        trow.addWidget(QLabel("Transparent value"))
+        transparent_edit = QLineEdit()
+        transparent_edit.setPlaceholderText("none")
+        transparent_edit.setFixedWidth(72)
+        value = plot_dict.get("label_transparent")
+        transparent_edit.setText(
+            "" if value is None else _format_level(value)
+        )
+        transparent_edit.setEnabled(enabled)
+        transparent_edit.setToolTip(
+            "Label value drawn invisible with the Random labels palette. "
+            "Leave empty to colour every value."
+        )
+        trow.addWidget(transparent_edit)
+        trow.addStretch()
+        layout.addWidget(transparent_row)
+
+        def sync_transparent_row():
+            transparent_row.setVisible(_is_label_palette(
+                palette_combo.currentData() or palette_combo.currentText()
+            ))
+
+        sync_transparent_row()
+        palette_combo.currentIndexChanged.connect(
+            lambda _=0: sync_transparent_row()
+        )
+
+        def on_transparent():
+            text = transparent_edit.text().strip()
+            if not text:
+                plot_dict.pop("label_transparent", None)
+            else:
+                try:
+                    plot_dict["label_transparent"] = float(text)
+                except ValueError:
+                    return
+            on_change()
+
+        transparent_edit.editingFinished.connect(on_transparent)
+
     # Point size (scatter only; an Image renders as a raster, so this row
     # is hidden for image plots).
     if plot_dict.get("type") != "image":
@@ -1691,6 +1859,7 @@ def _figure_render_scatter(ctx, plot_dict: dict, plot_widget, column_transforms=
         solid = plot_dict.get("solid_color", (0, 0, 200))
     else:
         cmap = _figure_colormap(plot_dict.get("palette") or _default_palette())
+        label_mode = bool(getattr(cmap, "label_colors", None))
         if density_mode:
             grid = max(20, int(_setting("plot", "density_grid", 200) or 200))
             if pooled_mode:
@@ -1712,8 +1881,12 @@ def _figure_render_scatter(ctx, plot_dict: dict, plot_widget, column_transforms=
                 raw = pd.to_numeric(
                     df[color_param], errors="coerce"
                 ).to_numpy(dtype="float64")[keep]
-            values = _apply_scale_transforms(
-                raw, display_configs(color_param)
+            # Label values are coloured by their integer identity; a display
+            # Scale transform (log10, arcsinh) would destroy that, so it is
+            # skipped for the label palette.
+            values = (
+                raw if label_mode
+                else _apply_scale_transforms(raw, display_configs(color_param))
             )
 
     # Sample the rows to draw. Pool rows are already in priority order, so
@@ -1751,6 +1924,7 @@ def _figure_render_scatter(ctx, plot_dict: dict, plot_widget, column_transforms=
     ctx._figure_draw_colored_scatter(
         plot_widget, x, y, values, cmap, size=size, px_mode=px_mode,
         solid_color=solid, point_colors=point_colors,
+        transparent=plot_dict.get("label_transparent"),
     )
     ctx._figure_apply_ranges(
         plot_dict, plot_widget, task_id, column_transforms
@@ -1792,21 +1966,9 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
     """Build the image channel table (show / parameter / colour / min / max / name)."""
     layout.addWidget(QLabel("Channels"))
     table = QTableWidget()
-    table.setColumnCount(6)
-    table.setHorizontalHeaderLabels(
-        ["Show", "Parameter", "Color", "Min", "Max", "Name"]
-    )
-    header = table.horizontalHeader()
-    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-    header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-    header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
-    header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
-    header.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
-    header.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
-    table.setColumnWidth(0, 44)
-    table.setColumnWidth(2, 48)
-    table.setColumnWidth(3, 66)
-    table.setColumnWidth(4, 66)
+    table.setColumnCount(len(IMAGE_CHANNEL_COLUMNS))
+    table.setHorizontalHeaderLabels(IMAGE_CHANNEL_COLUMNS)
+    _bind_image_channel_widths(table)
     table.verticalHeader().setVisible(False)
     table.verticalHeader().setDefaultSectionSize(30)
     table.setMinimumHeight(120)
@@ -1988,8 +2150,8 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
         configs = ctx._figure_axis_scale_configs(
             task_id, parquet_path, layers[row].get("parameter")
         )
-        min_edit = table.cellWidget(row, 3)
-        max_edit = table.cellWidget(row, 4)
+        min_edit = table.cellWidget(row, 5)
+        max_edit = table.cellWidget(row, 6)
         if isinstance(min_edit, QLineEdit):
             min_edit.setText(
                 _format_level(_inverse_scale_value(lo, configs))
@@ -2007,8 +2169,8 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
             return
         channel = layers[row].get("parameter")
         bounds = ctx._channel_full_range(task_id, parquet_path, channel)
-        min_edit = table.cellWidget(row, 3)
-        max_edit = table.cellWidget(row, 4)
+        min_edit = table.cellWidget(row, 5)
+        max_edit = table.cellWidget(row, 6)
         if bounds is None:
             layers[row]["min"] = None
             layers[row]["max"] = None
@@ -2089,13 +2251,60 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
             plot_dict["layers"] = layers
             # The legend is redrawn by on_change(), but the settings table is
             # not rebuilt (that would steal focus); update its swatch here.
-            button = table.cellWidget(row, 2)
+            button = table.cellWidget(row, 4)
             if isinstance(button, QPushButton):
                 button.setStyleSheet(
                     f"background-color: rgb({color[0]},{color[1]},"
                     f"{color[2]}); border: 1px solid #555;"
                 )
             on_change()
+
+    def on_palette_changed(row):
+        layers = _figure_image_layers(plot_dict)
+        if row >= len(layers):
+            return
+        widget = table.cellWidget(row, 2)
+        value = widget.currentData() if widget is not None else None
+        if value:
+            layers[row]["palette"] = value
+        else:
+            layers[row].pop("palette", None)
+            layers[row].pop("label_transparent", None)
+        plot_dict["layers"] = layers
+        on_rebuild()
+
+    def on_label_transparent(row, edit):
+        layers = _figure_image_layers(plot_dict)
+        if row >= len(layers):
+            return
+        text = edit.text().strip()
+        if not text:
+            layers[row].pop("label_transparent", None)
+        else:
+            try:
+                layers[row]["label_transparent"] = float(text)
+            except ValueError:
+                return
+        plot_dict["layers"] = layers
+        on_change()
+
+    def on_alpha(row, edit):
+        layers = _figure_image_layers(plot_dict)
+        if row >= len(layers):
+            return
+        text = edit.text().strip()
+        try:
+            value = float(text) if text else 1.0
+        except ValueError:
+            return
+        value = max(0.0, min(1.0, float(value)))
+        if abs(value - 1.0) < 1e-9:
+            layers[row].pop("alpha", None)
+        else:
+            layers[row]["alpha"] = value
+        edit.setText(f"{value:g}")
+        plot_dict["layers"] = layers
+        on_change()
 
     def on_item_changed(item):
         row = table.row(item)
@@ -2107,7 +2316,7 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
             layers[row]["visible"] = (
                 item.checkState() == Qt.CheckState.Checked
             )
-        elif col == 5:
+        elif col == 7:
             layers[row]["name"] = item.text()
         else:
             return
@@ -2182,24 +2391,70 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
             )
             table.setCellWidget(i, 1, combo)
 
+            current_palette = layer.get("palette")
+            palette_combo = _NoWheelComboBox()
+            palette_combo.addItem("Solid", None)
+            for name in _palette_names():
+                palette_combo.addItem(name, name)
+            ctx._add_more_colormaps(palette_combo)
+            pidx = (
+                palette_combo.findData(current_palette)
+                if current_palette else 0
+            )
+            if pidx < 0:
+                palette_combo.insertItem(
+                    1, str(current_palette), str(current_palette)
+                )
+                pidx = 1
+            palette_combo.setCurrentIndex(max(0, pidx))
+            palette_combo.setToolTip(
+                "Solid colour, or a palette that colours this channel by "
+                "value"
+            )
+            palette_combo.setEnabled(enabled)
+            palette_combo.currentIndexChanged.connect(
+                lambda _=0, row=i: on_palette_changed(row)
+            )
+            table.setCellWidget(i, 2, palette_combo)
+
+            label_mode = _is_label_palette(current_palette)
+            transparent_edit = QLineEdit()
+            transparent_edit.setPlaceholderText("none")
+            transparent_edit.setFixedWidth(46)
+            value = layer.get("label_transparent")
+            transparent_edit.setText(
+                "" if value is None else _format_level(value)
+            )
+            transparent_edit.setEnabled(enabled and label_mode)
+            transparent_edit.setToolTip(
+                "Label value drawn invisible with the Random labels palette. "
+                "Leave empty to colour every value."
+            )
+            transparent_edit.editingFinished.connect(
+                lambda row=i, edit=transparent_edit: on_label_transparent(
+                    row, edit
+                )
+            )
+            table.setCellWidget(i, 3, transparent_edit)
+
             color = tuple(layer.get("color", (255, 255, 255)))
             cbtn = QPushButton()
-            cbtn.setFixedSize(40, 20)
+            cbtn.setFixedSize(28, 20)
             cbtn.setCursor(Qt.CursorShape.PointingHandCursor)
-            cbtn.setEnabled(enabled)
+            cbtn.setEnabled(enabled and not current_palette)
             cbtn.setStyleSheet(
                 f"background-color: rgb({color[0]},{color[1]},{color[2]}); "
                 "border: 1px solid #555;"
             )
             cbtn.clicked.connect(lambda _=False, row=i: on_pick_color(row))
-            table.setCellWidget(i, 2, cbtn)
+            table.setCellWidget(i, 4, cbtn)
 
             # Min / Max: empty means "auto" (the channel's natural
             # range). Stored in plot units, shown in original values.
             row_configs = ctx._figure_axis_scale_configs(
                 task_id, parquet_path, layer.get("parameter")
             )
-            for col, key in ((3, "min"), (4, "max")):
+            for col, key in ((5, "min"), (6, "max")):
                 edit = QLineEdit()
                 value = layer.get(key)
                 if value is not None and row_configs:
@@ -2209,7 +2464,9 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
                 )
                 edit.setPlaceholderText("Auto")
                 edit.setAlignment(Qt.AlignmentFlag.AlignRight)
-                edit.setEnabled(enabled)
+                # The label palette ignores Min/Max: the colour follows the
+                # value itself.
+                edit.setEnabled(enabled and not label_mode)
                 edit.setStyleSheet(
                     "QLineEdit { background: #ffffff; border: 1px solid #d0d7e2; "
                     "border-radius: 3px; padding: 1px 4px; }"
@@ -2242,7 +2499,34 @@ def _figure_image_layer_settings(ctx, layout, plot_dict, columns, enabled, on_ch
                 | Qt.ItemFlag.ItemIsSelectable
                 | Qt.ItemFlag.ItemIsEditable
             )
-            table.setItem(i, 5, name_item)
+            table.setItem(i, 7, name_item)
+
+            alpha_edit = QLineEdit()
+            alpha_edit.setPlaceholderText("1")
+            alpha_edit.setAlignment(Qt.AlignmentFlag.AlignRight)
+            try:
+                alpha_value = float(layer.get("alpha", 1.0))
+            except (TypeError, ValueError):
+                alpha_value = 1.0
+            alpha_edit.setText(f"{max(0.0, min(1.0, alpha_value)):g}")
+            alpha_edit.setEnabled(enabled)
+            alpha_edit.setToolTip(
+                "Layer opacity from 0 to 1 (1 = fully visible)"
+            )
+            alpha_edit.setStyleSheet(
+                "QLineEdit { background: #ffffff; border: 1px solid #d0d7e2; "
+                "border-radius: 3px; padding: 1px 4px; }"
+            )
+            alpha_edit.editingFinished.connect(
+                lambda row=i, edit=alpha_edit: on_alpha(row, edit)
+            )
+            table.setCellWidget(i, 8, alpha_edit)
+        table.setColumnHidden(3, not any(
+            _is_label_palette(layer.get("palette")) for layer in layers
+        ))
+        # Showing/hiding the Transp column resets its width; put the user's
+        # widths back after the visibility change.
+        _apply_image_channel_widths(table)
         table.blockSignals(False)
         fit_table_height()
 

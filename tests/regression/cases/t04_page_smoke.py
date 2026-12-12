@@ -25,6 +25,7 @@ TYPES = [
     "illumination",
     "aggregation",
     "map",
+    "append",
     "gate2col",
     "subset",
     "subsample",

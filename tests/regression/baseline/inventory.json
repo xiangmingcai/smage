@@ -7,7 +7,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 420
+      "line": 436
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|button|Browse…|0",
@@ -15,7 +15,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "button",
       "label": "Browse…",
-      "line": 379
+      "line": 387
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|button|Create venv…|0",
@@ -23,7 +23,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "button",
       "label": "Create venv…",
-      "line": 398
+      "line": 414
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|button|Detect installed Python…|0",
@@ -31,7 +31,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "button",
       "label": "Detect installed Python…",
-      "line": 364
+      "line": 372
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|button|Detect library|0",
@@ -39,7 +39,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "button",
       "label": "Detect library",
-      "line": 406
+      "line": 422
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|button|Download model|0",
@@ -47,7 +47,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "button",
       "label": "Download model",
-      "line": 468
+      "line": 484
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|button|Install Python…|0",
@@ -55,7 +55,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "button",
       "label": "Install Python…",
-      "line": 396
+      "line": 412
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|button|Install dependencies|0",
@@ -63,7 +63,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "button",
       "label": "Install dependencies",
-      "line": 456
+      "line": 472
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|combo|<dynamic>|0",
@@ -71,7 +71,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "combo",
       "label": "<dynamic>",
-      "line": 372
+      "line": 380
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|combo|<dynamic>|1",
@@ -79,7 +79,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "combo",
       "label": "<dynamic>",
-      "line": 439
+      "line": 455
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._ext_detail_panel|text|<dynamic>|0",
@@ -87,7 +87,7 @@
       "function": "ExtensionsMixin._ext_detail_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 481
+      "line": 497
     },
     {
       "key": "src/smage/app/extensions.py|ExtensionsMixin._open_extension_manager|list|<dynamic>|0",
@@ -95,7 +95,7 @@
       "function": "ExtensionsMixin._open_extension_manager",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 272
+      "line": 280
     },
     {
       "key": "src/smage/app/module_host.py|ModuleHostMixin._build_generate_page|button|Close|0",
@@ -103,7 +103,7 @@
       "function": "ModuleHostMixin._build_generate_page",
       "kind": "button",
       "label": "Close",
-      "line": 209
+      "line": 246
     },
     {
       "key": "src/smage/app/module_host.py|ModuleHostMixin._build_generate_page|button|Run|0",
@@ -111,7 +111,7 @@
       "function": "ModuleHostMixin._build_generate_page",
       "kind": "button",
       "label": "Run",
-      "line": 208
+      "line": 245
     },
     {
       "key": "src/smage/app/module_host.py|ModuleHostMixin._build_generate_page|button|Save|0",
@@ -119,7 +119,7 @@
       "function": "ModuleHostMixin._build_generate_page",
       "kind": "button",
       "label": "Save",
-      "line": 207
+      "line": 244
     },
     {
       "key": "src/smage/app/module_host.py|ModuleHostMixin._build_module_toolbar|button|Close|0",
@@ -127,7 +127,7 @@
       "function": "ModuleHostMixin._build_module_toolbar",
       "kind": "button",
       "label": "Close",
-      "line": 152
+      "line": 189
     },
     {
       "key": "src/smage/app/module_host.py|ModuleHostMixin._build_module_toolbar|button|Save|0",
@@ -135,7 +135,7 @@
       "function": "ModuleHostMixin._build_module_toolbar",
       "kind": "button",
       "label": "Save",
-      "line": 147
+      "line": 184
     },
     {
       "key": "src/smage/app/module_host.py|ModuleHostMixin._build_module_toolbar|button|Settings|0",
@@ -143,7 +143,7 @@
       "function": "ModuleHostMixin._build_module_toolbar",
       "kind": "button",
       "label": "Settings",
-      "line": 151
+      "line": 188
     },
     {
       "key": "src/smage/app/module_host.py|ModuleHostMixin._install_unlock_button|button|Unlock|0",
@@ -151,7 +151,7 @@
       "function": "ModuleHostMixin._install_unlock_button",
       "kind": "button",
       "label": "Unlock",
-      "line": 347
+      "line": 384
     },
     {
       "key": "src/smage/app/module_host.py|ModuleHostMixin._open_module|tab|<dynamic>|0",
@@ -159,7 +159,7 @@
       "function": "ModuleHostMixin._open_module",
       "kind": "tab",
       "label": "<dynamic>",
-      "line": 731
+      "line": 801
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_main_area|tabs|<dynamic>|0",
@@ -167,7 +167,7 @@
       "function": "ProjectIOMixin._build_main_area",
       "kind": "tabs",
       "label": "<dynamic>",
-      "line": 298
+      "line": 544
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|action|<dynamic>|0",
@@ -175,7 +175,7 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 116
+      "line": 190
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|action|<dynamic>|1",
@@ -183,7 +183,7 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 120
+      "line": 194
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|action|<dynamic>|2",
@@ -191,7 +191,7 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 124
+      "line": 199
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|action|<dynamic>|3",
@@ -199,7 +199,7 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 129
+      "line": 203
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|action|<dynamic>|4",
@@ -207,7 +207,7 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 134
+      "line": 208
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|action|<dynamic>|5",
@@ -215,7 +215,15 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 139
+      "line": 213
+    },
+    {
+      "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|action|<dynamic>|6",
+      "file": "src/smage/app/project_io.py",
+      "function": "ProjectIOMixin._build_menu_bar",
+      "kind": "action",
+      "label": "<dynamic>",
+      "line": 218
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|menu|&Extension|0",
@@ -223,7 +231,7 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "menu",
       "label": "&Extension",
-      "line": 126
+      "line": 205
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|menu|&File|0",
@@ -231,7 +239,7 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "menu",
       "label": "&File",
-      "line": 112
+      "line": 186
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|menu|&Help|0",
@@ -239,7 +247,7 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "menu",
       "label": "&Help",
-      "line": 136
+      "line": 215
     },
     {
       "key": "src/smage/app/project_io.py|ProjectIOMixin._build_menu_bar|menu|&Settings|0",
@@ -247,7 +255,15 @@
       "function": "ProjectIOMixin._build_menu_bar",
       "kind": "menu",
       "label": "&Settings",
-      "line": 131
+      "line": 210
+    },
+    {
+      "key": "src/smage/app/project_io.py|_RenameProjectDialog.__init__|lineedit|<dynamic>|0",
+      "file": "src/smage/app/project_io.py",
+      "function": "_RenameProjectDialog.__init__",
+      "kind": "lineedit",
+      "label": "<dynamic>",
+      "line": 93
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_actions_menu|action|<dynamic>|0",
@@ -255,7 +271,7 @@
       "function": "WorkflowTreeMixin._build_actions_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 661
+      "line": 675
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_actions_menu|action|<dynamic>|1",
@@ -263,7 +279,7 @@
       "function": "WorkflowTreeMixin._build_actions_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 667
+      "line": 681
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_actions_menu|action|<dynamic>|2",
@@ -271,7 +287,7 @@
       "function": "WorkflowTreeMixin._build_actions_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 673
+      "line": 687
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_actions_menu|action|<dynamic>|3",
@@ -279,7 +295,7 @@
       "function": "WorkflowTreeMixin._build_actions_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 679
+      "line": 693
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_actions_menu|action|<dynamic>|4",
@@ -287,7 +303,7 @@
       "function": "WorkflowTreeMixin._build_actions_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 685
+      "line": 699
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_actions_menu|action|<dynamic>|5",
@@ -295,7 +311,7 @@
       "function": "WorkflowTreeMixin._build_actions_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 696
+      "line": 710
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_actions_menu|action|<dynamic>|6",
@@ -303,7 +319,7 @@
       "function": "WorkflowTreeMixin._build_actions_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 703
+      "line": 717
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_actions_menu|action|<dynamic>|7",
@@ -311,7 +327,7 @@
       "function": "WorkflowTreeMixin._build_actions_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 709
+      "line": 723
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_workflow_tab|tab|Workflow|0",
@@ -319,7 +335,7 @@
       "function": "WorkflowTreeMixin._build_workflow_tab",
       "kind": "tab",
       "label": "Workflow",
-      "line": 551
+      "line": 565
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._build_workflow_tab|tree|<dynamic>|0",
@@ -327,7 +343,7 @@
       "function": "WorkflowTreeMixin._build_workflow_tab",
       "kind": "tree",
       "label": "<dynamic>",
-      "line": 538
+      "line": 548
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._task_item_widget|button|+|0",
@@ -335,7 +351,7 @@
       "function": "WorkflowTreeMixin._task_item_widget",
       "kind": "button",
       "label": "+",
-      "line": 605
+      "line": 619
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._task_item_widget|button|Actions ▾|0",
@@ -343,7 +359,7 @@
       "function": "WorkflowTreeMixin._task_item_widget",
       "kind": "button",
       "label": "Actions ▾",
-      "line": 599
+      "line": 613
     },
     {
       "key": "src/smage/app/workflow_tree.py|WorkflowTreeMixin._task_item_widget|button|Open|0",
@@ -351,7 +367,167 @@
       "function": "WorkflowTreeMixin._task_item_widget",
       "kind": "button",
       "label": "Open",
-      "line": 592
+      "line": 606
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_columns_panel|button|Add|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_columns_panel",
+      "kind": "button",
+      "label": "Add",
+      "line": 593
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_columns_panel|button|Remove|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_columns_panel",
+      "kind": "button",
+      "label": "Remove",
+      "line": 596
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_columns_panel|button|Start Append|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_columns_panel",
+      "kind": "button",
+      "label": "Start Append",
+      "line": 610
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_columns_panel|table|<dynamic>|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_columns_panel",
+      "kind": "table",
+      "label": "<dynamic>",
+      "line": 578
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_external_panel|button|Add…|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_external_panel",
+      "kind": "button",
+      "label": "Add…",
+      "line": 394
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_external_panel|button|Remove|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_external_panel",
+      "kind": "button",
+      "label": "Remove",
+      "line": 397
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_external_panel|list|<dynamic>|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_external_panel",
+      "kind": "list",
+      "label": "<dynamic>",
+      "line": 404
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_internal_panel|button|Select internal files…|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_internal_panel",
+      "kind": "button",
+      "label": "Select internal files…",
+      "line": 363
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_internal_panel|list|<dynamic>|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_internal_panel",
+      "kind": "list",
+      "label": "<dynamic>",
+      "line": 367
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_key_panel|button|Cancel|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_key_panel",
+      "kind": "button",
+      "label": "Cancel",
+      "line": 474
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_key_panel|button|Check Overlay|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_key_panel",
+      "kind": "button",
+      "label": "Check Overlay",
+      "line": 464
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_key_panel|button|Match|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_key_panel",
+      "kind": "button",
+      "label": "Match",
+      "line": 455
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_key_panel|button|Update|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_key_panel",
+      "kind": "button",
+      "label": "Update",
+      "line": 436
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_log_panel|text|<dynamic>|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_log_panel",
+      "kind": "text",
+      "label": "<dynamic>",
+      "line": 633
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_app_rebuild_columns_table|lineedit|<dynamic>|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_app_rebuild_columns_table",
+      "kind": "lineedit",
+      "label": "<dynamic>",
+      "line": 1146
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_build_append_page|button|Close|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_build_append_page",
+      "kind": "button",
+      "label": "Close",
+      "line": 257
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_build_append_page|button|Save|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_build_append_page",
+      "kind": "button",
+      "label": "Save",
+      "line": 254
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_build_append_page|splitter|<dynamic>|0",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_build_append_page",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 313
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_build_append_page|splitter|<dynamic>|1",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_build_append_page",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 316
+    },
+    {
+      "key": "src/smage/modules/append/page.py|_build_append_page|splitter|<dynamic>|2",
+      "file": "src/smage/modules/append/page.py",
+      "function": "_build_append_page",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 329
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_center_panel|button|Select channels…|0",
@@ -359,7 +535,7 @@
       "function": "_ba_center_panel",
       "kind": "button",
       "label": "Select channels…",
-      "line": 362
+      "line": 369
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_center_panel|list|<dynamic>|0",
@@ -367,7 +543,7 @@
       "function": "_ba_center_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 366
+      "line": 373
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_left_panel|button|Copy|0",
@@ -375,7 +551,7 @@
       "function": "_ba_left_panel",
       "kind": "button",
       "label": "Copy",
-      "line": 333
+      "line": 340
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_left_panel|button|Paste|0",
@@ -383,7 +559,7 @@
       "function": "_ba_left_panel",
       "kind": "button",
       "label": "Paste",
-      "line": 335
+      "line": 342
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_left_panel|button|Select files…|0",
@@ -391,7 +567,7 @@
       "function": "_ba_left_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 300
+      "line": 307
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_left_panel|table|<dynamic>|0",
@@ -399,7 +575,7 @@
       "function": "_ba_left_panel",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 310
+      "line": 317
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_log_panel|text|<dynamic>|0",
@@ -415,7 +591,7 @@
       "function": "_ba_right_panel",
       "kind": "button",
       "label": "Calculate",
-      "line": 511
+      "line": 518
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_right_panel|button|Report|0",
@@ -423,7 +599,7 @@
       "function": "_ba_right_panel",
       "kind": "button",
       "label": "Report",
-      "line": 513
+      "line": 520
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_right_panel|checkbox|Adjust variance as well as location|0",
@@ -431,7 +607,7 @@
       "function": "_ba_right_panel",
       "kind": "checkbox",
       "label": "Adjust variance as well as location",
-      "line": 478
+      "line": 485
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_ba_right_panel|checkbox|Empirical Bayes shrinkage|0",
@@ -439,7 +615,7 @@
       "function": "_ba_right_panel",
       "kind": "checkbox",
       "label": "Empirical Bayes shrinkage",
-      "line": 471
+      "line": 478
     },
     {
       "key": "src/smage/modules/batch_align/page.py|_build_ba_page|button|Close|0",
@@ -471,7 +647,7 @@
       "function": "_build_calculation_page",
       "kind": "button",
       "label": "Close",
-      "line": 630
+      "line": 668
     },
     {
       "key": "src/smage/modules/calculation/page.py|_build_calculation_page|button|Save|0",
@@ -479,7 +655,7 @@
       "function": "_build_calculation_page",
       "kind": "button",
       "label": "Save",
-      "line": 627
+      "line": 665
     },
     {
       "key": "src/smage/modules/calculation/page.py|_build_calculation_page|splitter|<dynamic>|0",
@@ -487,7 +663,7 @@
       "function": "_build_calculation_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 734
+      "line": 775
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_add_editor|button|Add channel|0",
@@ -495,7 +671,7 @@
       "function": "_calc_add_editor",
       "kind": "button",
       "label": "Add channel",
-      "line": 1217
+      "line": 1260
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_add_editor|button|Delete|0",
@@ -503,7 +679,23 @@
       "function": "_calc_add_editor",
       "kind": "button",
       "label": "Delete",
-      "line": 1205
+      "line": 1248
+    },
+    {
+      "key": "src/smage/modules/calculation/page.py|_calc_boolean_editor|button|Add channel|0",
+      "file": "src/smage/modules/calculation/page.py",
+      "function": "_calc_boolean_editor",
+      "kind": "button",
+      "label": "Add channel",
+      "line": 1352
+    },
+    {
+      "key": "src/smage/modules/calculation/page.py|_calc_boolean_editor|button|Delete|0",
+      "file": "src/smage/modules/calculation/page.py",
+      "function": "_calc_boolean_editor",
+      "kind": "button",
+      "label": "Delete",
+      "line": 1341
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_build_row|button|<dynamic>|0",
@@ -511,7 +703,7 @@
       "function": "_calc_build_row",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 990
+      "line": 1031
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_build_row|checkbox|<dynamic>|0",
@@ -519,7 +711,7 @@
       "function": "_calc_build_row",
       "kind": "checkbox",
       "label": "<dynamic>",
-      "line": 1026
+      "line": 1067
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_build_row|lineedit|<dynamic>|0",
@@ -527,7 +719,7 @@
       "function": "_calc_build_row",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 1013
+      "line": 1054
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_contrast_editor|button|Recompute|0",
@@ -535,7 +727,7 @@
       "function": "_calc_contrast_editor",
       "kind": "button",
       "label": "Recompute",
-      "line": 1250
+      "line": 1392
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_contrast_editor|button|Reset to identity|0",
@@ -543,7 +735,7 @@
       "function": "_calc_contrast_editor",
       "kind": "button",
       "label": "Reset to identity",
-      "line": 1284
+      "line": 1426
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_contrast_editor|checkbox|Auto|0",
@@ -551,7 +743,7 @@
       "function": "_calc_contrast_editor",
       "kind": "checkbox",
       "label": "Auto",
-      "line": 1246
+      "line": 1388
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_files_panel|button|Select files…|0",
@@ -559,7 +751,7 @@
       "function": "_calc_files_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 774
+      "line": 815
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_files_panel|list|<dynamic>|0",
@@ -567,7 +759,7 @@
       "function": "_calc_files_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 781
+      "line": 822
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_rows_panel|button|Add|0",
@@ -575,7 +767,7 @@
       "function": "_calc_rows_panel",
       "kind": "button",
       "label": "Add",
-      "line": 897
+      "line": 938
     },
     {
       "key": "src/smage/modules/calculation/page.py|_calc_rows_panel|button|Delete|0",
@@ -583,7 +775,7 @@
       "function": "_calc_rows_panel",
       "kind": "button",
       "label": "Delete",
-      "line": 901
+      "line": 942
     },
     {
       "key": "src/smage/modules/cluster/page.py|_build_cluster_page|button|Close|0",
@@ -591,7 +783,7 @@
       "function": "_build_cluster_page",
       "kind": "button",
       "label": "Close",
-      "line": 137
+      "line": 138
     },
     {
       "key": "src/smage/modules/cluster/page.py|_build_cluster_page|button|Save|0",
@@ -599,7 +791,7 @@
       "function": "_build_cluster_page",
       "kind": "button",
       "label": "Save",
-      "line": 134
+      "line": 135
     },
     {
       "key": "src/smage/modules/cluster/page.py|_build_cluster_page|splitter|<dynamic>|0",
@@ -607,7 +799,7 @@
       "function": "_build_cluster_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 179
+      "line": 180
     },
     {
       "key": "src/smage/modules/cluster/page.py|_cluster_center_panel|button|Select channels…|0",
@@ -615,7 +807,7 @@
       "function": "_cluster_center_panel",
       "kind": "button",
       "label": "Select channels…",
-      "line": 296
+      "line": 297
     },
     {
       "key": "src/smage/modules/cluster/page.py|_cluster_center_panel|list|<dynamic>|0",
@@ -623,7 +815,7 @@
       "function": "_cluster_center_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 300
+      "line": 301
     },
     {
       "key": "src/smage/modules/cluster/page.py|_cluster_left_panel|button|Select files…|0",
@@ -631,7 +823,7 @@
       "function": "_cluster_left_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 263
+      "line": 264
     },
     {
       "key": "src/smage/modules/cluster/page.py|_cluster_left_panel|list|<dynamic>|0",
@@ -639,7 +831,7 @@
       "function": "_cluster_left_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 267
+      "line": 268
     },
     {
       "key": "src/smage/modules/cluster/page.py|_cluster_log_panel|text|<dynamic>|0",
@@ -647,7 +839,7 @@
       "function": "_cluster_log_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 203
+      "line": 204
     },
     {
       "key": "src/smage/modules/cluster/page.py|_cluster_right_panel|button|Calculate|0",
@@ -655,7 +847,7 @@
       "function": "_cluster_right_panel",
       "kind": "button",
       "label": "Calculate",
-      "line": 498
+      "line": 499
     },
     {
       "key": "src/smage/modules/cluster/page.py|_cluster_right_panel|checkbox|Normalize (z-score)|0",
@@ -663,7 +855,7 @@
       "function": "_cluster_right_panel",
       "kind": "checkbox",
       "label": "Normalize (z-score)",
-      "line": 463
+      "line": 464
     },
     {
       "key": "src/smage/modules/cluster/page.py|_cluster_right_panel|lineedit|<dynamic>|0",
@@ -671,7 +863,7 @@
       "function": "_cluster_right_panel",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 477
+      "line": 478
     },
     {
       "key": "src/smage/modules/compensation/page.py|_build_compensation_page|button|Close|0",
@@ -751,7 +943,7 @@
       "function": "_build_dc_page",
       "kind": "button",
       "label": "Close",
-      "line": 128
+      "line": 129
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_build_dc_page|button|Save|0",
@@ -759,7 +951,7 @@
       "function": "_build_dc_page",
       "kind": "button",
       "label": "Save",
-      "line": 125
+      "line": 126
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_build_dc_page|splitter|<dynamic>|0",
@@ -767,7 +959,7 @@
       "function": "_build_dc_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 169
+      "line": 170
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_dc_center_panel|button|Select variables…|0",
@@ -775,7 +967,7 @@
       "function": "_dc_center_panel",
       "kind": "button",
       "label": "Select variables…",
-      "line": 301
+      "line": 309
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_dc_center_panel|list|<dynamic>|0",
@@ -783,7 +975,7 @@
       "function": "_dc_center_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 305
+      "line": 313
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_dc_left_panel|button|Select files…|0",
@@ -791,7 +983,7 @@
       "function": "_dc_left_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 245
+      "line": 253
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_dc_left_panel|list|<dynamic>|0",
@@ -799,7 +991,7 @@
       "function": "_dc_left_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 249
+      "line": 257
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_dc_log_panel|text|<dynamic>|0",
@@ -807,7 +999,7 @@
       "function": "_dc_log_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 193
+      "line": 194
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_dc_right_panel|button|Calculate|0",
@@ -815,7 +1007,7 @@
       "function": "_dc_right_panel",
       "kind": "button",
       "label": "Calculate",
-      "line": 424
+      "line": 432
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_dc_right_panel|checkbox|Remove zeros before peak detection|0",
@@ -823,7 +1015,7 @@
       "function": "_dc_right_panel",
       "kind": "checkbox",
       "label": "Remove zeros before peak detection",
-      "line": 400
+      "line": 408
     },
     {
       "key": "src/smage/modules/data_clean/page.py|_dc_right_panel|lineedit|<dynamic>|0",
@@ -831,7 +1023,7 @@
       "function": "_dc_right_panel",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 414
+      "line": 422
     },
     {
       "key": "src/smage/modules/dimred/page.py|_build_dimred_page|button|Close|0",
@@ -839,7 +1031,7 @@
       "function": "_build_dimred_page",
       "kind": "button",
       "label": "Close",
-      "line": 173
+      "line": 174
     },
     {
       "key": "src/smage/modules/dimred/page.py|_build_dimred_page|button|Save|0",
@@ -847,7 +1039,7 @@
       "function": "_build_dimred_page",
       "kind": "button",
       "label": "Save",
-      "line": 170
+      "line": 171
     },
     {
       "key": "src/smage/modules/dimred/page.py|_build_dimred_page|splitter|<dynamic>|0",
@@ -855,7 +1047,7 @@
       "function": "_build_dimred_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 213
+      "line": 214
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_center_panel|button|Select channels…|0",
@@ -863,7 +1055,7 @@
       "function": "_dimred_center_panel",
       "kind": "button",
       "label": "Select channels…",
-      "line": 368
+      "line": 369
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_center_panel|list|<dynamic>|0",
@@ -871,7 +1063,7 @@
       "function": "_dimred_center_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 372
+      "line": 373
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_left_panel|button|Select files…|0",
@@ -879,7 +1071,7 @@
       "function": "_dimred_left_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 335
+      "line": 336
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_left_panel|list|<dynamic>|0",
@@ -887,7 +1079,7 @@
       "function": "_dimred_left_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 339
+      "line": 340
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_log_panel|text|<dynamic>|0",
@@ -895,7 +1087,7 @@
       "function": "_dimred_log_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 286
+      "line": 287
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_right_panel|button|Calculate|0",
@@ -903,7 +1095,7 @@
       "function": "_dimred_right_panel",
       "kind": "button",
       "label": "Calculate",
-      "line": 548
+      "line": 549
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_right_panel|checkbox|Allow parallel (non-reproducible)|0",
@@ -911,7 +1103,7 @@
       "function": "_dimred_right_panel",
       "kind": "checkbox",
       "label": "Allow parallel (non-reproducible)",
-      "line": 508
+      "line": 509
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_right_panel|checkbox|Normalize (z-score)|0",
@@ -919,7 +1111,7 @@
       "function": "_dimred_right_panel",
       "kind": "checkbox",
       "label": "Normalize (z-score)",
-      "line": 489
+      "line": 490
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_right_panel|checkbox|PCA pre-reduction (faster)|0",
@@ -927,7 +1119,7 @@
       "function": "_dimred_right_panel",
       "kind": "checkbox",
       "label": "PCA pre-reduction (faster)",
-      "line": 498
+      "line": 499
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_right_panel|lineedit|<dynamic>|0",
@@ -935,7 +1127,7 @@
       "function": "_dimred_right_panel",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 523
+      "line": 524
     },
     {
       "key": "src/smage/modules/dimred/page.py|_dimred_right_panel|lineedit|<dynamic>|1",
@@ -943,7 +1135,7 @@
       "function": "_dimred_right_panel",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 530
+      "line": 531
     },
     {
       "key": "src/smage/modules/export/page.py|_build_export_page|button|Close|0",
@@ -951,7 +1143,7 @@
       "function": "_build_export_page",
       "kind": "button",
       "label": "Close",
-      "line": 82
+      "line": 85
     },
     {
       "key": "src/smage/modules/export/page.py|_build_export_page|button|Save|0",
@@ -959,7 +1151,7 @@
       "function": "_build_export_page",
       "kind": "button",
       "label": "Save",
-      "line": 79
+      "line": 82
     },
     {
       "key": "src/smage/modules/export/page.py|_build_export_page|tabs|<dynamic>|0",
@@ -967,7 +1159,7 @@
       "function": "_build_export_page",
       "kind": "tabs",
       "label": "<dynamic>",
-      "line": 110
+      "line": 113
     },
     {
       "key": "src/smage/modules/export/page.py|_build_export_page|tab|Image Export|0",
@@ -975,7 +1167,7 @@
       "function": "_build_export_page",
       "kind": "tab",
       "label": "Image Export",
-      "line": 112
+      "line": 115
     },
     {
       "key": "src/smage/modules/export/page.py|_build_export_page|tab|Table Export|0",
@@ -983,7 +1175,7 @@
       "function": "_build_export_page",
       "kind": "tab",
       "label": "Table Export",
-      "line": 111
+      "line": 114
     },
     {
       "key": "src/smage/modules/export/page.py|_export_columns_panel|button|Select channels…|0",
@@ -991,7 +1183,15 @@
       "function": "_export_columns_panel",
       "kind": "button",
       "label": "Select channels…",
-      "line": 252
+      "line": 292
+    },
+    {
+      "key": "src/smage/modules/export/page.py|_export_files_panel|button|Know more about data type|0",
+      "file": "src/smage/modules/export/page.py",
+      "function": "_export_files_panel",
+      "kind": "button",
+      "label": "Know more about data type",
+      "line": 211
     },
     {
       "key": "src/smage/modules/export/page.py|_export_files_panel|button|Select files…|0",
@@ -999,7 +1199,7 @@
       "function": "_export_files_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 175
+      "line": 178
     },
     {
       "key": "src/smage/modules/export/page.py|_export_files_panel|list|<dynamic>|0",
@@ -1007,7 +1207,15 @@
       "function": "_export_files_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 180
+      "line": 222
+    },
+    {
+      "key": "src/smage/modules/export/page.py|_export_files_panel|table|<dynamic>|0",
+      "file": "src/smage/modules/export/page.py",
+      "function": "_export_files_panel",
+      "kind": "table",
+      "label": "<dynamic>",
+      "line": 185
     },
     {
       "key": "src/smage/modules/export/page.py|_export_settings_panel|button|Browse…|0",
@@ -1015,7 +1223,7 @@
       "function": "_export_settings_panel",
       "kind": "button",
       "label": "Browse…",
-      "line": 307
+      "line": 347
     },
     {
       "key": "src/smage/modules/export/page.py|_export_settings_panel|button|Cancel|0",
@@ -1023,7 +1231,7 @@
       "function": "_export_settings_panel",
       "kind": "button",
       "label": "Cancel",
-      "line": 331
+      "line": 391
     },
     {
       "key": "src/smage/modules/export/page.py|_export_settings_panel|button|Export|0",
@@ -1031,7 +1239,7 @@
       "function": "_export_settings_panel",
       "kind": "button",
       "label": "Export",
-      "line": 328
+      "line": 388
     },
     {
       "key": "src/smage/modules/export/page.py|_export_settings_panel|lineedit|<dynamic>|0",
@@ -1039,7 +1247,7 @@
       "function": "_export_settings_panel",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 302
+      "line": 342
     },
     {
       "key": "src/smage/modules/export/page.py|_export_settings_panel|text|<dynamic>|0",
@@ -1047,7 +1255,15 @@
       "function": "_export_settings_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 350
+      "line": 410
+    },
+    {
+      "key": "src/smage/modules/export/page.py|_export_show_dtype_help|button|Close|0",
+      "file": "src/smage/modules/export/page.py",
+      "function": "_export_show_dtype_help",
+      "kind": "button",
+      "label": "Close",
+      "line": 704
     },
     {
       "key": "src/smage/modules/export/page.py|_export_subpage|splitter|<dynamic>|0",
@@ -1055,7 +1271,7 @@
       "function": "_export_subpage",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 135
+      "line": 138
     },
     {
       "key": "src/smage/modules/feature/page.py|_FeatureBatchDialog.__init__|button|Add|0",
@@ -1063,7 +1279,7 @@
       "function": "_FeatureBatchDialog.__init__",
       "kind": "button",
       "label": "Add",
-      "line": 1058
+      "line": 1315
     },
     {
       "key": "src/smage/modules/feature/page.py|_FeatureBatchDialog.__init__|button|Cancel|0",
@@ -1071,7 +1287,7 @@
       "function": "_FeatureBatchDialog.__init__",
       "kind": "button",
       "label": "Cancel",
-      "line": 1056
+      "line": 1313
     },
     {
       "key": "src/smage/modules/feature/page.py|_FeatureBatchDialog.__init__|lineedit|<dynamic>|0",
@@ -1079,7 +1295,7 @@
       "function": "_FeatureBatchDialog.__init__",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 1037
+      "line": 1294
     },
     {
       "key": "src/smage/modules/feature/page.py|_build_feature_page|button|Close|0",
@@ -1087,7 +1303,7 @@
       "function": "_build_feature_page",
       "kind": "button",
       "label": "Close",
-      "line": 95
+      "line": 96
     },
     {
       "key": "src/smage/modules/feature/page.py|_build_feature_page|button|Save|0",
@@ -1095,7 +1311,7 @@
       "function": "_build_feature_page",
       "kind": "button",
       "label": "Save",
-      "line": 92
+      "line": 93
     },
     {
       "key": "src/smage/modules/feature/page.py|_build_feature_page|splitter|<dynamic>|0",
@@ -1103,7 +1319,7 @@
       "function": "_build_feature_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 139
+      "line": 143
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_files_panel|button|Select files…|0",
@@ -1111,7 +1327,7 @@
       "function": "_feat_files_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 262
+      "line": 265
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_files_panel|table|<dynamic>|0",
@@ -1119,7 +1335,15 @@
       "function": "_feat_files_panel",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 267
+      "line": 270
+    },
+    {
+      "key": "src/smage/modules/feature/page.py|_feat_ignore_section|button|Select files…|0",
+      "file": "src/smage/modules/feature/page.py",
+      "function": "_feat_ignore_section",
+      "kind": "button",
+      "label": "Select files…",
+      "line": 429
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_ignore_section|table|<dynamic>|0",
@@ -1127,7 +1351,7 @@
       "function": "_feat_ignore_section",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 326
+      "line": 448
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_log_panel|text|<dynamic>|0",
@@ -1135,7 +1359,7 @@
       "function": "_feat_log_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 163
+      "line": 167
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_rebuild_rules|lineedit|<dynamic>|0",
@@ -1143,7 +1367,7 @@
       "function": "_feat_rebuild_rules",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 1449
+      "line": 1706
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_rules_panel|button|Add batch|0",
@@ -1151,7 +1375,7 @@
       "function": "_feat_rules_panel",
       "kind": "button",
       "label": "Add batch",
-      "line": 1226
+      "line": 1483
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_rules_panel|button|Add|0",
@@ -1159,7 +1383,7 @@
       "function": "_feat_rules_panel",
       "kind": "button",
       "label": "Add",
-      "line": 1223
+      "line": 1480
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_rules_panel|button|Calculate|0",
@@ -1167,7 +1391,7 @@
       "function": "_feat_rules_panel",
       "kind": "button",
       "label": "Calculate",
-      "line": 1243
+      "line": 1500
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_rules_panel|button|Delete|0",
@@ -1175,7 +1399,7 @@
       "function": "_feat_rules_panel",
       "kind": "button",
       "label": "Delete",
-      "line": 1233
+      "line": 1490
     },
     {
       "key": "src/smage/modules/feature/page.py|_feat_rules_panel|table|<dynamic>|0",
@@ -1183,7 +1407,7 @@
       "function": "_feat_rules_panel",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 1193
+      "line": 1450
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_build_feature_up_page|button|Close|0",
@@ -1191,7 +1415,7 @@
       "function": "_build_feature_up_page",
       "kind": "button",
       "label": "Close",
-      "line": 79
+      "line": 91
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_build_feature_up_page|button|Save|0",
@@ -1199,7 +1423,7 @@
       "function": "_build_feature_up_page",
       "kind": "button",
       "label": "Save",
-      "line": 76
+      "line": 88
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_build_feature_up_page|splitter|<dynamic>|0",
@@ -1207,7 +1431,7 @@
       "function": "_build_feature_up_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 113
+      "line": 141
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_features_panel|button|Calculate|0",
@@ -1215,7 +1439,7 @@
       "function": "_fup_features_panel",
       "kind": "button",
       "label": "Calculate",
-      "line": 313
+      "line": 731
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_features_panel|button|Delete|0",
@@ -1223,7 +1447,7 @@
       "function": "_fup_features_panel",
       "kind": "button",
       "label": "Delete",
-      "line": 306
+      "line": 724
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_features_panel|button|Select channels…|0",
@@ -1231,15 +1455,23 @@
       "function": "_fup_features_panel",
       "kind": "button",
       "label": "Select channels…",
-      "line": 286
+      "line": 682
     },
     {
-      "key": "src/smage/modules/feature_up/page.py|_fup_features_panel|table|<dynamic>|0",
+      "key": "src/smage/modules/feature_up/page.py|_fup_files_panel|button|Cancel|0",
       "file": "src/smage/modules/feature_up/page.py",
-      "function": "_fup_features_panel",
-      "kind": "table",
-      "label": "<dynamic>",
-      "line": 291
+      "function": "_fup_files_panel",
+      "kind": "button",
+      "label": "Cancel",
+      "line": 281
+    },
+    {
+      "key": "src/smage/modules/feature_up/page.py|_fup_files_panel|button|Check key overlap|0",
+      "file": "src/smage/modules/feature_up/page.py",
+      "function": "_fup_files_panel",
+      "kind": "button",
+      "label": "Check key overlap",
+      "line": 271
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_files_panel|button|Match|0",
@@ -1247,7 +1479,7 @@
       "function": "_fup_files_panel",
       "kind": "button",
       "label": "Match",
-      "line": 232
+      "line": 260
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_files_panel|button|Select From files…|0",
@@ -1255,7 +1487,7 @@
       "function": "_fup_files_panel",
       "kind": "button",
       "label": "Select From files…",
-      "line": 184
+      "line": 212
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_files_panel|button|Select To files…|0",
@@ -1263,7 +1495,7 @@
       "function": "_fup_files_panel",
       "kind": "button",
       "label": "Select To files…",
-      "line": 201
+      "line": 229
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_files_panel|list|<dynamic>|0",
@@ -1271,7 +1503,7 @@
       "function": "_fup_files_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 188
+      "line": 216
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_files_panel|list|<dynamic>|1",
@@ -1279,7 +1511,7 @@
       "function": "_fup_files_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 205
+      "line": 233
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_log_panel|text|<dynamic>|0",
@@ -1287,15 +1519,7 @@
       "function": "_fup_log_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 138
-    },
-    {
-      "key": "src/smage/modules/feature_up/page.py|_fup_match_panel|table|<dynamic>|0",
-      "file": "src/smage/modules/feature_up/page.py",
-      "function": "_fup_match_panel",
-      "kind": "table",
-      "label": "<dynamic>",
-      "line": 254
+      "line": 166
     },
     {
       "key": "src/smage/modules/feature_up/page.py|_fup_rebuild_features|lineedit|<dynamic>|0",
@@ -1303,7 +1527,87 @@
       "function": "_fup_rebuild_features",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 465
+      "line": 936
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|button|Browse…|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "button",
+      "label": "Browse…",
+      "line": 1215
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|button|Close|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "button",
+      "label": "Close",
+      "line": 1224
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|button|Continue|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "button",
+      "label": "Continue",
+      "line": 1223
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|button|Pause|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "button",
+      "label": "Pause",
+      "line": 1222
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|button|Select samples…|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "button",
+      "label": "Select samples…",
+      "line": 1177
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|button|Start|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "button",
+      "label": "Start",
+      "line": 1221
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|lineedit|<dynamic>|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "lineedit",
+      "label": "<dynamic>",
+      "line": 1207
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|lineedit|<dynamic>|1",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "lineedit",
+      "label": "<dynamic>",
+      "line": 1211
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|list|<dynamic>|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "list",
+      "label": "<dynamic>",
+      "line": 1186
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_FigureBatchDialog._build|spin|<dynamic>|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_FigureBatchDialog._build",
+      "kind": "spin",
+      "label": "<dynamic>",
+      "line": 1197
     },
     {
       "key": "src/smage/modules/figure/page.py|_FigurePermuteDialog.__init__|button|Cancel|0",
@@ -1311,7 +1615,7 @@
       "function": "_FigurePermuteDialog.__init__",
       "kind": "button",
       "label": "Cancel",
-      "line": 439
+      "line": 445
     },
     {
       "key": "src/smage/modules/figure/page.py|_FigurePermuteDialog.__init__|button|Clear|0",
@@ -1319,7 +1623,7 @@
       "function": "_FigurePermuteDialog.__init__",
       "kind": "button",
       "label": "Clear",
-      "line": 416
+      "line": 422
     },
     {
       "key": "src/smage/modules/figure/page.py|_FigurePermuteDialog.__init__|button|Permute|0",
@@ -1327,7 +1631,7 @@
       "function": "_FigurePermuteDialog.__init__",
       "kind": "button",
       "label": "Permute",
-      "line": 441
+      "line": 447
     },
     {
       "key": "src/smage/modules/figure/page.py|_FigurePermuteDialog.__init__|button|Select all|0",
@@ -1335,7 +1639,7 @@
       "function": "_FigurePermuteDialog.__init__",
       "kind": "button",
       "label": "Select all",
-      "line": 414
+      "line": 420
     },
     {
       "key": "src/smage/modules/figure/page.py|_FigurePermuteDialog.__init__|lineedit|<dynamic>|0",
@@ -1343,7 +1647,7 @@
       "function": "_FigurePermuteDialog.__init__",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 400
+      "line": 406
     },
     {
       "key": "src/smage/modules/figure/page.py|_FigurePermuteDialog.__init__|list|<dynamic>|0",
@@ -1351,7 +1655,7 @@
       "function": "_FigurePermuteDialog.__init__",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 406
+      "line": 412
     },
     {
       "key": "src/smage/modules/figure/page.py|_FigurePermuteDialog.__init__|radio|<dynamic>|0",
@@ -1359,7 +1663,7 @@
       "function": "_FigurePermuteDialog.__init__",
       "kind": "radio",
       "label": "<dynamic>",
-      "line": 391
+      "line": 397
     },
     {
       "key": "src/smage/modules/figure/page.py|_FigurePermuteDialog.__init__|radio|New row|0",
@@ -1367,7 +1671,7 @@
       "function": "_FigurePermuteDialog.__init__",
       "kind": "radio",
       "label": "New row",
-      "line": 425
+      "line": 431
     },
     {
       "key": "src/smage/modules/figure/page.py|_FigurePermuteDialog.__init__|radio|Same row|0",
@@ -1375,7 +1679,7 @@
       "function": "_FigurePermuteDialog.__init__",
       "kind": "radio",
       "label": "Same row",
-      "line": 424
+      "line": 430
     },
     {
       "key": "src/smage/modules/figure/page.py|_build_figure_page|button|Add Histogram|0",
@@ -1383,7 +1687,7 @@
       "function": "_build_figure_page",
       "kind": "button",
       "label": "Add Histogram",
-      "line": 650
+      "line": 649
     },
     {
       "key": "src/smage/modules/figure/page.py|_build_figure_page|button|Add Image|0",
@@ -1391,7 +1695,7 @@
       "function": "_build_figure_page",
       "kind": "button",
       "label": "Add Image",
-      "line": 651
+      "line": 650
     },
     {
       "key": "src/smage/modules/figure/page.py|_build_figure_page|button|Add N×N Plot|0",
@@ -1399,7 +1703,7 @@
       "function": "_build_figure_page",
       "kind": "button",
       "label": "Add N×N Plot",
-      "line": 652
+      "line": 651
     },
     {
       "key": "src/smage/modules/figure/page.py|_build_figure_page|button|Add Overlay|0",
@@ -1407,7 +1711,7 @@
       "function": "_build_figure_page",
       "kind": "button",
       "label": "Add Overlay",
-      "line": 646
+      "line": 645
     },
     {
       "key": "src/smage/modules/figure/page.py|_build_figure_page|button|Add Scatter|0",
@@ -1415,7 +1719,7 @@
       "function": "_build_figure_page",
       "kind": "button",
       "label": "Add Scatter",
-      "line": 645
+      "line": 644
     },
     {
       "key": "src/smage/modules/figure/page.py|_build_figure_page|button|Cancel|0",
@@ -1423,7 +1727,7 @@
       "function": "_build_figure_page",
       "kind": "button",
       "label": "Cancel",
-      "line": 614
+      "line": 612
     },
     {
       "key": "src/smage/modules/figure/page.py|_build_figure_page|button|Close|0",
@@ -1431,7 +1735,7 @@
       "function": "_build_figure_page",
       "kind": "button",
       "label": "Close",
-      "line": 624
+      "line": 622
     },
     {
       "key": "src/smage/modules/figure/page.py|_build_figure_page|button|Save|0",
@@ -1439,7 +1743,7 @@
       "function": "_build_figure_page",
       "kind": "button",
       "label": "Save",
-      "line": 622
+      "line": 620
     },
     {
       "key": "src/smage/modules/figure/page.py|_build_figure_page|splitter|<dynamic>|0",
@@ -1447,7 +1751,15 @@
       "function": "_build_figure_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 684
+      "line": 698
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_build_figure_page|splitter|<dynamic>|1",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_build_figure_page",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 710
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_card_context_menu|action|Delete|0",
@@ -1455,7 +1767,7 @@
       "function": "_figure_card_context_menu",
       "kind": "action",
       "label": "Delete",
-      "line": 1030
+      "line": 2048
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_card_context_menu|action|Duplicate|0",
@@ -1463,7 +1775,7 @@
       "function": "_figure_card_context_menu",
       "kind": "action",
       "label": "Duplicate",
-      "line": 1029
+      "line": 2047
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_card_context_menu|action|Permute…|0",
@@ -1471,7 +1783,7 @@
       "function": "_figure_card_context_menu",
       "kind": "action",
       "label": "Permute…",
-      "line": 1032
+      "line": 2050
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_card_context_menu|action|Save as…|0",
@@ -1479,31 +1791,111 @@
       "function": "_figure_card_context_menu",
       "kind": "action",
       "label": "Save as…",
-      "line": 1039
+      "line": 2057
     },
     {
-      "key": "src/smage/modules/figure/page.py|_figure_overlay_settings|button|<dynamic>|0",
+      "key": "src/smage/modules/figure/page.py|_figure_card_context_menu|action|Save batch…|0",
       "file": "src/smage/modules/figure/page.py",
-      "function": "_figure_overlay_settings",
+      "function": "_figure_card_context_menu",
+      "kind": "action",
+      "label": "Save batch…",
+      "line": 2067
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_log_panel|text|<dynamic>|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_log_panel",
+      "kind": "text",
+      "label": "<dynamic>",
+      "line": 546
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings.make_alpha_edit|lineedit|<dynamic>|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_multi_image_settings.make_alpha_edit",
+      "kind": "lineedit",
+      "label": "<dynamic>",
+      "line": 4237
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings.make_bounds_edit|lineedit|<dynamic>|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_multi_image_settings.make_bounds_edit",
+      "kind": "lineedit",
+      "label": "<dynamic>",
+      "line": 4409
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings.make_color_button|button|<dynamic>|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_multi_image_settings.make_color_button",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 3271
+      "line": 4362
     },
     {
-      "key": "src/smage/modules/figure/page.py|_figure_overlay_settings|button|Select gates…|0",
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings.make_name_edit|lineedit|<dynamic>|0",
       "file": "src/smage/modules/figure/page.py",
-      "function": "_figure_overlay_settings",
+      "function": "_figure_multi_image_settings.make_name_edit",
+      "kind": "lineedit",
+      "label": "<dynamic>",
+      "line": 4443
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings.make_transparent_edit|lineedit|<dynamic>|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_multi_image_settings.make_transparent_edit",
+      "kind": "lineedit",
+      "label": "<dynamic>",
+      "line": 4202
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings|button|Add channels…|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_multi_image_settings",
       "kind": "button",
-      "label": "Select gates…",
-      "line": 3188
+      "label": "Add channels…",
+      "line": 4522
     },
     {
-      "key": "src/smage/modules/figure/page.py|_figure_point_size_settings|checkbox|Fixed|0",
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings|button|Auto set|0",
       "file": "src/smage/modules/figure/page.py",
-      "function": "_figure_point_size_settings",
+      "function": "_figure_multi_image_settings",
+      "kind": "button",
+      "label": "Auto set",
+      "line": 4714
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings|button|Remove|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_multi_image_settings",
+      "kind": "button",
+      "label": "Remove",
+      "line": 4525
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings|button|Reset|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_multi_image_settings",
+      "kind": "button",
+      "label": "Reset",
+      "line": 4720
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings|checkbox|Show legend|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_multi_image_settings",
       "kind": "checkbox",
-      "label": "Fixed",
-      "line": 3061
+      "label": "Show legend",
+      "line": 4730
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_multi_image_settings|table|<dynamic>|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_multi_image_settings",
+      "kind": "table",
+      "label": "<dynamic>",
+      "line": 4288
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_rebuild_settings_multi.make_color_button|button|<dynamic>|0",
@@ -1511,7 +1903,7 @@
       "function": "_figure_rebuild_settings_multi.make_color_button",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 2602
+      "line": 4830
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_rebuild_settings_multi.make_range_row|checkbox|Auto|0",
@@ -1519,7 +1911,23 @@
       "function": "_figure_rebuild_settings_multi.make_range_row",
       "kind": "checkbox",
       "label": "Auto",
-      "line": 2639
+      "line": 4884
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_rebuild_settings_multi|button|Origin|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_rebuild_settings_multi",
+      "kind": "button",
+      "label": "Origin",
+      "line": 5460
+    },
+    {
+      "key": "src/smage/modules/figure/page.py|_figure_rebuild_settings_multi|button|Square|0",
+      "file": "src/smage/modules/figure/page.py",
+      "function": "_figure_rebuild_settings_multi",
+      "kind": "button",
+      "label": "Square",
+      "line": 5466
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_rebuild_settings_multi|checkbox|<dynamic>|0",
@@ -1527,7 +1935,7 @@
       "function": "_figure_rebuild_settings_multi",
       "kind": "checkbox",
       "label": "<dynamic>",
-      "line": 2998
+      "line": 5483
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_rebuild_settings_multi|checkbox|Fixed|0",
@@ -1535,7 +1943,7 @@
       "function": "_figure_rebuild_settings_multi",
       "kind": "checkbox",
       "label": "Fixed",
-      "line": 2884
+      "line": 5240
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_rebuild_settings_single.make_color_button|button|<dynamic>|0",
@@ -1543,7 +1951,7 @@
       "function": "_figure_rebuild_settings_single.make_color_button",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 2275
+      "line": 3736
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_rebuild_settings_single|button|Origin|0",
@@ -1551,7 +1959,7 @@
       "function": "_figure_rebuild_settings_single",
       "kind": "button",
       "label": "Origin",
-      "line": 2372
+      "line": 3833
     },
     {
       "key": "src/smage/modules/figure/page.py|_figure_rebuild_settings_single|button|Square|0",
@@ -1559,7 +1967,7 @@
       "function": "_figure_rebuild_settings_single",
       "kind": "button",
       "label": "Square",
-      "line": 2378
+      "line": 3839
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_build_gate2col_page|button|Close|0",
@@ -1567,7 +1975,7 @@
       "function": "_build_gate2col_page",
       "kind": "button",
       "label": "Close",
-      "line": 78
+      "line": 80
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_build_gate2col_page|button|Save|0",
@@ -1575,7 +1983,7 @@
       "function": "_build_gate2col_page",
       "kind": "button",
       "label": "Save",
-      "line": 75
+      "line": 77
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_build_gate2col_page|splitter|<dynamic>|0",
@@ -1583,7 +1991,7 @@
       "function": "_build_gate2col_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 108
+      "line": 110
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_g2c_files_panel|button|Select files…|0",
@@ -1591,7 +1999,7 @@
       "function": "_g2c_files_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 230
+      "line": 239
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_g2c_files_panel|table|<dynamic>|0",
@@ -1599,7 +2007,7 @@
       "function": "_g2c_files_panel",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 239
+      "line": 248
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_g2c_log_panel|text|<dynamic>|0",
@@ -1607,7 +2015,7 @@
       "function": "_g2c_log_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 131
+      "line": 140
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_g2c_rebuild_rules|lineedit|<dynamic>|0",
@@ -1615,7 +2023,7 @@
       "function": "_g2c_rebuild_rules",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 495
+      "line": 504
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_g2c_rules_panel|button|Add|0",
@@ -1623,7 +2031,7 @@
       "function": "_g2c_rules_panel",
       "kind": "button",
       "label": "Add",
-      "line": 372
+      "line": 381
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_g2c_rules_panel|button|Convert|0",
@@ -1631,7 +2039,7 @@
       "function": "_g2c_rules_panel",
       "kind": "button",
       "label": "Convert",
-      "line": 383
+      "line": 392
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_g2c_rules_panel|button|Delete|0",
@@ -1639,7 +2047,7 @@
       "function": "_g2c_rules_panel",
       "kind": "button",
       "label": "Delete",
-      "line": 375
+      "line": 384
     },
     {
       "key": "src/smage/modules/gate2col/page.py|_g2c_rules_panel|table|<dynamic>|0",
@@ -1647,7 +2055,7 @@
       "function": "_g2c_rules_panel",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 359
+      "line": 368
     },
     {
       "key": "src/smage/modules/gating/page.py|_build_gating_page|button|Close|0",
@@ -1671,7 +2079,7 @@
       "function": "_gating_add_boolean_gate",
       "kind": "button",
       "label": "Cancel",
-      "line": 2777
+      "line": 3035
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_add_boolean_gate|button|OK|0",
@@ -1679,7 +2087,7 @@
       "function": "_gating_add_boolean_gate",
       "kind": "button",
       "label": "OK",
-      "line": 2776
+      "line": 3034
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_add_boolean_gate|checkbox|<dynamic>|0",
@@ -1687,7 +2095,7 @@
       "function": "_gating_add_boolean_gate",
       "kind": "checkbox",
       "label": "<dynamic>",
-      "line": 2771
+      "line": 3029
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_open_col2gate|button|Check|0",
@@ -1695,7 +2103,7 @@
       "function": "_gating_open_col2gate",
       "kind": "button",
       "label": "Check",
-      "line": 1101
+      "line": 1310
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_open_col2gate|button|Set as gates|0",
@@ -1703,7 +2111,7 @@
       "function": "_gating_open_col2gate",
       "kind": "button",
       "label": "Set as gates",
-      "line": 1122
+      "line": 1331
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_open_col2gate|lineedit|cate_|0",
@@ -1711,7 +2119,7 @@
       "function": "_gating_open_col2gate",
       "kind": "lineedit",
       "label": "cate_",
-      "line": 1120
+      "line": 1329
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_open_col2gate|table|<dynamic>|0",
@@ -1719,7 +2127,15 @@
       "function": "_gating_open_col2gate",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 1108
+      "line": 1317
+    },
+    {
+      "key": "src/smage/modules/gating/page.py|_gating_plot_context_menu|action|Save plot as…|0",
+      "file": "src/smage/modules/gating/page.py",
+      "function": "_gating_plot_context_menu",
+      "kind": "action",
+      "label": "Save plot as…",
+      "line": 670
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|0",
@@ -1727,7 +2143,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2362
+      "line": 2571
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|1",
@@ -1735,7 +2151,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2367
+      "line": 2576
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|10",
@@ -1743,7 +2159,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2446
+      "line": 2659
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|11",
@@ -1751,7 +2167,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2450
+      "line": 2663
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|2",
@@ -1759,7 +2175,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2373
+      "line": 2584
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|3",
@@ -1767,7 +2183,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2379
+      "line": 2592
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|4",
@@ -1775,7 +2191,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2387
+      "line": 2600
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|5",
@@ -1783,7 +2199,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2406
+      "line": 2619
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|6",
@@ -1791,7 +2207,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2415
+      "line": 2628
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|7",
@@ -1799,7 +2215,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2426
+      "line": 2639
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|8",
@@ -1807,7 +2223,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2431
+      "line": 2644
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|action|<dynamic>|9",
@@ -1815,7 +2231,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2436
+      "line": 2649
     },
     {
       "key": "src/smage/modules/gating/page.py|_gating_tree_context_menu|menu|<dynamic>|0",
@@ -1823,7 +2239,7 @@
       "function": "_gating_tree_context_menu",
       "kind": "menu",
       "label": "<dynamic>",
-      "line": 2437
+      "line": 2650
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_build_heatmap_page|button|Close|0",
@@ -1831,7 +2247,7 @@
       "function": "_build_heatmap_page",
       "kind": "button",
       "label": "Close",
-      "line": 776
+      "line": 809
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_build_heatmap_page|button|Save|0",
@@ -1839,7 +2255,7 @@
       "function": "_build_heatmap_page",
       "kind": "button",
       "label": "Save",
-      "line": 773
+      "line": 806
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_build_heatmap_page|splitter|<dynamic>|0",
@@ -1847,7 +2263,7 @@
       "function": "_build_heatmap_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 835
+      "line": 868
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_canvas_menu|action|Save as…|0",
@@ -1855,7 +2271,7 @@
       "function": "_heatmap_canvas_menu",
       "kind": "action",
       "label": "Save as…",
-      "line": 1167
+      "line": 1200
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_files_section|button|Select files…|0",
@@ -1863,7 +2279,7 @@
       "function": "_heatmap_files_section",
       "kind": "button",
       "label": "Select files…",
-      "line": 887
+      "line": 920
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_files_section|list|<dynamic>|0",
@@ -1871,7 +2287,7 @@
       "function": "_heatmap_files_section",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 892
+      "line": 925
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|button|<dynamic>|0",
@@ -1879,7 +2295,7 @@
       "function": "_heatmap_fill_params",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 1311
+      "line": 1352
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|button|Copy matrix|0",
@@ -1887,7 +2303,7 @@
       "function": "_heatmap_fill_params",
       "kind": "button",
       "label": "Copy matrix",
-      "line": 1388
+      "line": 1429
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|checkbox|Auto number color|0",
@@ -1895,7 +2311,7 @@
       "function": "_heatmap_fill_params",
       "kind": "checkbox",
       "label": "Auto number color",
-      "line": 1304
+      "line": 1345
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|checkbox|Auto value range|0",
@@ -1903,7 +2319,7 @@
       "function": "_heatmap_fill_params",
       "kind": "checkbox",
       "label": "Auto value range",
-      "line": 1325
+      "line": 1366
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|checkbox|Cluster columns|0",
@@ -1911,7 +2327,7 @@
       "function": "_heatmap_fill_params",
       "kind": "checkbox",
       "label": "Cluster columns",
-      "line": 1346
+      "line": 1387
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|checkbox|Cluster rows|0",
@@ -1919,7 +2335,7 @@
       "function": "_heatmap_fill_params",
       "kind": "checkbox",
       "label": "Cluster rows",
-      "line": 1343
+      "line": 1384
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|checkbox|Show numbers|0",
@@ -1927,7 +2343,7 @@
       "function": "_heatmap_fill_params",
       "kind": "checkbox",
       "label": "Show numbers",
-      "line": 1301
+      "line": 1342
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|lineedit|<dynamic>|0",
@@ -1935,7 +2351,7 @@
       "function": "_heatmap_fill_params",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 1293
+      "line": 1334
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|spin|<dynamic>|0",
@@ -1943,7 +2359,7 @@
       "function": "_heatmap_fill_params",
       "kind": "spin",
       "label": "<dynamic>",
-      "line": 1329
+      "line": 1370
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_fill_params|spin|<dynamic>|1",
@@ -1951,7 +2367,7 @@
       "function": "_heatmap_fill_params",
       "kind": "spin",
       "label": "<dynamic>",
-      "line": 1330
+      "line": 1371
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_gates_panel|button|Select gates…|0",
@@ -1959,7 +2375,7 @@
       "function": "_heatmap_gates_panel",
       "kind": "button",
       "label": "Select gates…",
-      "line": 983
+      "line": 1016
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_gates_panel|list|<dynamic>|0",
@@ -1967,7 +2383,7 @@
       "function": "_heatmap_gates_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 988
+      "line": 1021
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_left_panel|splitter|<dynamic>|0",
@@ -1975,7 +2391,7 @@
       "function": "_heatmap_left_panel",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 863
+      "line": 896
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_log_panel|text|<dynamic>|0",
@@ -1983,7 +2399,7 @@
       "function": "_heatmap_log_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 1211
+      "line": 1244
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_middle_panel|button|Calculate|0",
@@ -1991,7 +2407,7 @@
       "function": "_heatmap_middle_panel",
       "kind": "button",
       "label": "Calculate",
-      "line": 1064
+      "line": 1097
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_middle_panel|button|Cancel|0",
@@ -1999,7 +2415,7 @@
       "function": "_heatmap_middle_panel",
       "kind": "button",
       "label": "Cancel",
-      "line": 1067
+      "line": 1100
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_middle_panel|splitter|<dynamic>|0",
@@ -2007,7 +2423,7 @@
       "function": "_heatmap_middle_panel",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 1056
+      "line": 1089
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_right_panel|splitter|<dynamic>|0",
@@ -2015,7 +2431,7 @@
       "function": "_heatmap_right_panel",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 1093
+      "line": 1126
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_right_panel|splitter|<dynamic>|1",
@@ -2023,7 +2439,7 @@
       "function": "_heatmap_right_panel",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 1096
+      "line": 1129
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_variables_panel|button|Select channels…|0",
@@ -2031,7 +2447,7 @@
       "function": "_heatmap_variables_panel",
       "kind": "button",
       "label": "Select channels…",
-      "line": 1022
+      "line": 1055
     },
     {
       "key": "src/smage/modules/heatmap/page.py|_heatmap_variables_panel|list|<dynamic>|0",
@@ -2039,7 +2455,7 @@
       "function": "_heatmap_variables_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 1029
+      "line": 1062
     },
     {
       "key": "src/smage/modules/illumination/page.py|_build_illumination_page|button|Close|0",
@@ -2047,7 +2463,7 @@
       "function": "_build_illumination_page",
       "kind": "button",
       "label": "Close",
-      "line": 89
+      "line": 97
     },
     {
       "key": "src/smage/modules/illumination/page.py|_build_illumination_page|button|Save|0",
@@ -2055,7 +2471,7 @@
       "function": "_build_illumination_page",
       "kind": "button",
       "label": "Save",
-      "line": 86
+      "line": 94
     },
     {
       "key": "src/smage/modules/illumination/page.py|_build_illumination_page|splitter|<dynamic>|0",
@@ -2063,7 +2479,7 @@
       "function": "_build_illumination_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 129
+      "line": 145
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_channel_panel|button|Set Files|0",
@@ -2071,7 +2487,7 @@
       "function": "_illum_channel_panel",
       "kind": "button",
       "label": "Set Files",
-      "line": 506
+      "line": 692
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_channel_panel|list|<dynamic>|0",
@@ -2079,7 +2495,15 @@
       "function": "_illum_channel_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 514
+      "line": 700
+    },
+    {
+      "key": "src/smage/modules/illumination/page.py|_illum_correction_panel|button|Update|0",
+      "file": "src/smage/modules/illumination/page.py",
+      "function": "_illum_correction_panel",
+      "kind": "button",
+      "label": "Update",
+      "line": 1101
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_list_menu|action|<dynamic>|0",
@@ -2087,7 +2511,7 @@
       "function": "_illum_list_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 295
+      "line": 314
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_list_menu|action|<dynamic>|1",
@@ -2095,7 +2519,7 @@
       "function": "_illum_list_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 299
+      "line": 318
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_list_menu|action|<dynamic>|2",
@@ -2103,7 +2527,7 @@
       "function": "_illum_list_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 304
+      "line": 323
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_list_panel|button|Add Submodule|0",
@@ -2111,7 +2535,7 @@
       "function": "_illum_list_panel",
       "kind": "button",
       "label": "Add Submodule",
-      "line": 159
+      "line": 175
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_list_panel|list|<dynamic>|0",
@@ -2119,23 +2543,15 @@
       "function": "_illum_list_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 164
+      "line": 180
     },
     {
-      "key": "src/smage/modules/illumination/page.py|_illum_params_panel|button|Recognize Illumination Pattern|0",
+      "key": "src/smage/modules/illumination/page.py|_illum_mask_panel|button|Copy pattern|0",
       "file": "src/smage/modules/illumination/page.py",
-      "function": "_illum_params_panel",
+      "function": "_illum_mask_panel",
       "kind": "button",
-      "label": "Recognize Illumination Pattern",
-      "line": 710
-    },
-    {
-      "key": "src/smage/modules/illumination/page.py|_illum_params_panel|list|<dynamic>|0",
-      "file": "src/smage/modules/illumination/page.py",
-      "function": "_illum_params_panel",
-      "kind": "list",
-      "label": "<dynamic>",
-      "line": 688
+      "label": "Copy pattern",
+      "line": 1202
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_plot_settings|checkbox|Show tile grid|0",
@@ -2143,7 +2559,7 @@
       "function": "_illum_plot_settings",
       "kind": "checkbox",
       "label": "Show tile grid",
-      "line": 1134
+      "line": 1643
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_rebuild_right|button|Sync view →|0",
@@ -2151,7 +2567,7 @@
       "function": "_illum_rebuild_right",
       "kind": "button",
       "label": "Sync view →",
-      "line": 444
+      "line": 613
     },
     {
       "key": "src/smage/modules/illumination/page.py|_illum_rebuild_right|splitter|<dynamic>|0",
@@ -2159,7 +2575,31 @@
       "function": "_illum_rebuild_right",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 416
+      "line": 579
+    },
+    {
+      "key": "src/smage/modules/illumination/page.py|_illum_tiles_panel|button|Paste illumination pattern|0",
+      "file": "src/smage/modules/illumination/page.py",
+      "function": "_illum_tiles_panel",
+      "kind": "button",
+      "label": "Paste illumination pattern",
+      "line": 970
+    },
+    {
+      "key": "src/smage/modules/illumination/page.py|_illum_tiles_panel|button|Recognize Illumination Pattern|0",
+      "file": "src/smage/modules/illumination/page.py",
+      "function": "_illum_tiles_panel",
+      "kind": "button",
+      "label": "Recognize Illumination Pattern",
+      "line": 955
+    },
+    {
+      "key": "src/smage/modules/illumination/page.py|_illum_tiles_panel|list|<dynamic>|0",
+      "file": "src/smage/modules/illumination/page.py",
+      "function": "_illum_tiles_panel",
+      "kind": "list",
+      "label": "<dynamic>",
+      "line": 933
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_image_resize_section|checkbox|Keep aspect ratio (Y follows X)|0",
@@ -2167,7 +2607,7 @@
       "function": "_build_image_resize_section",
       "kind": "checkbox",
       "label": "Keep aspect ratio (Y follows X)",
-      "line": 1006
+      "line": 1067
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_image_resize_section|checkbox|Resize on import|0",
@@ -2175,7 +2615,7 @@
       "function": "_build_image_resize_section",
       "kind": "checkbox",
       "label": "Resize on import",
-      "line": 981
+      "line": 1005
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_input_panel|button|Delete|0",
@@ -2183,7 +2623,7 @@
       "function": "_build_input_panel",
       "kind": "button",
       "label": "Delete",
-      "line": 251
+      "line": 255
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_input_panel|button|Import|0",
@@ -2191,7 +2631,7 @@
       "function": "_build_input_panel",
       "kind": "button",
       "label": "Import",
-      "line": 246
+      "line": 250
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_input_panel|button|Peek|0",
@@ -2199,7 +2639,7 @@
       "function": "_build_input_panel",
       "kind": "button",
       "label": "Peek",
-      "line": 241
+      "line": 245
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_input_panel|button|Select Files…|0",
@@ -2207,7 +2647,7 @@
       "function": "_build_input_panel",
       "kind": "button",
       "label": "Select Files…",
-      "line": 225
+      "line": 229
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_input_panel|checkbox|Select all|0",
@@ -2215,7 +2655,7 @@
       "function": "_build_input_panel",
       "kind": "checkbox",
       "label": "Select all",
-      "line": 231
+      "line": 235
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_input_panel|list|<dynamic>|0",
@@ -2223,7 +2663,7 @@
       "function": "_build_input_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 235
+      "line": 239
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_parameter_panel|button|Apply to|0",
@@ -2231,7 +2671,7 @@
       "function": "_build_parameter_panel",
       "kind": "button",
       "label": "Apply to",
-      "line": 665
+      "line": 671
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_parameter_panel|button|Copy|0",
@@ -2239,7 +2679,7 @@
       "function": "_build_parameter_panel",
       "kind": "button",
       "label": "Copy",
-      "line": 663
+      "line": 669
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_parameter_panel|button|Paste|0",
@@ -2247,7 +2687,7 @@
       "function": "_build_parameter_panel",
       "kind": "button",
       "label": "Paste",
-      "line": 664
+      "line": 670
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_processed_panel|list|<dynamic>|0",
@@ -2255,7 +2695,7 @@
       "function": "_build_processed_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 174
+      "line": 178
     },
     {
       "key": "src/smage/modules/import_/page.py|_build_sample_panel|button|Apply to|0",
@@ -2263,7 +2703,7 @@
       "function": "_build_sample_panel",
       "kind": "button",
       "label": "Apply to",
-      "line": 155
+      "line": 159
     },
     {
       "key": "src/smage/modules/import_/page.py|_show_apply_dialog|button|Cancel|0",
@@ -2271,7 +2711,7 @@
       "function": "_show_apply_dialog",
       "kind": "button",
       "label": "Cancel",
-      "line": 1302
+      "line": 1440
     },
     {
       "key": "src/smage/modules/import_/page.py|_show_apply_dialog|button|Confirm|0",
@@ -2279,7 +2719,7 @@
       "function": "_show_apply_dialog",
       "kind": "button",
       "label": "Confirm",
-      "line": 1301
+      "line": 1439
     },
     {
       "key": "src/smage/modules/import_/page.py|_show_apply_dialog|list|<dynamic>|0",
@@ -2287,7 +2727,7 @@
       "function": "_show_apply_dialog",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 1289
+      "line": 1427
     },
     {
       "key": "src/smage/modules/import_/page.py|_show_file_parameters|checkbox|<dynamic>|0",
@@ -2295,7 +2735,7 @@
       "function": "_show_file_parameters",
       "kind": "checkbox",
       "label": "<dynamic>",
-      "line": 885
+      "line": 899
     },
     {
       "key": "src/smage/modules/import_/page.py|_show_file_parameters|lineedit|<dynamic>|0",
@@ -2303,7 +2743,7 @@
       "function": "_show_file_parameters",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 891
+      "line": 905
     },
     {
       "key": "src/smage/modules/region/page.py|_build_region_page|button|Close|0",
@@ -2311,7 +2751,7 @@
       "function": "_build_region_page",
       "kind": "button",
       "label": "Close",
-      "line": 207
+      "line": 206
     },
     {
       "key": "src/smage/modules/region/page.py|_build_region_page|button|Save|0",
@@ -2319,7 +2759,7 @@
       "function": "_build_region_page",
       "kind": "button",
       "label": "Save",
-      "line": 204
+      "line": 203
     },
     {
       "key": "src/smage/modules/region/page.py|_build_region_page|splitter|<dynamic>|0",
@@ -2327,7 +2767,7 @@
       "function": "_build_region_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 354
+      "line": 353
     },
     {
       "key": "src/smage/modules/region/page.py|_region_add_and_or_gate|button|Cancel|0",
@@ -2335,7 +2775,7 @@
       "function": "_region_add_and_or_gate",
       "kind": "button",
       "label": "Cancel",
-      "line": 1269
+      "line": 1279
     },
     {
       "key": "src/smage/modules/region/page.py|_region_add_and_or_gate|button|OK|0",
@@ -2343,7 +2783,7 @@
       "function": "_region_add_and_or_gate",
       "kind": "button",
       "label": "OK",
-      "line": 1268
+      "line": 1278
     },
     {
       "key": "src/smage/modules/region/page.py|_region_add_and_or_gate|checkbox|<dynamic>|0",
@@ -2351,7 +2791,7 @@
       "function": "_region_add_and_or_gate",
       "kind": "checkbox",
       "label": "<dynamic>",
-      "line": 1264
+      "line": 1274
     },
     {
       "key": "src/smage/modules/region/page.py|_region_build_channel_cells|button|<dynamic>|0",
@@ -2359,7 +2799,7 @@
       "function": "_region_build_channel_cells",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 1991
+      "line": 2017
     },
     {
       "key": "src/smage/modules/region/page.py|_region_build_channel_cells|checkbox|<dynamic>|0",
@@ -2367,7 +2807,7 @@
       "function": "_region_build_channel_cells",
       "kind": "checkbox",
       "label": "<dynamic>",
-      "line": 2009
+      "line": 2035
     },
     {
       "key": "src/smage/modules/region/page.py|_region_build_signal_params|checkbox|Fill holes|0",
@@ -2375,7 +2815,7 @@
       "function": "_region_build_signal_params",
       "kind": "checkbox",
       "label": "Fill holes",
-      "line": 3377
+      "line": 3435
     },
     {
       "key": "src/smage/modules/region/page.py|_region_gate_menu|action|<dynamic>|0",
@@ -2383,7 +2823,7 @@
       "function": "_region_gate_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 1127
+      "line": 1137
     },
     {
       "key": "src/smage/modules/region/page.py|_region_gate_menu|action|<dynamic>|1",
@@ -2391,7 +2831,7 @@
       "function": "_region_gate_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 1134
+      "line": 1144
     },
     {
       "key": "src/smage/modules/region/page.py|_region_gate_menu|action|AND|0",
@@ -2399,7 +2839,7 @@
       "function": "_region_gate_menu",
       "kind": "action",
       "label": "AND",
-      "line": 1116
+      "line": 1126
     },
     {
       "key": "src/smage/modules/region/page.py|_region_gate_menu|action|Delete gate|0",
@@ -2407,7 +2847,7 @@
       "function": "_region_gate_menu",
       "kind": "action",
       "label": "Delete gate",
-      "line": 1111
+      "line": 1121
     },
     {
       "key": "src/smage/modules/region/page.py|_region_gate_menu|action|NOT|0",
@@ -2415,7 +2855,7 @@
       "function": "_region_gate_menu",
       "kind": "action",
       "label": "NOT",
-      "line": 1115
+      "line": 1125
     },
     {
       "key": "src/smage/modules/region/page.py|_region_gate_menu|action|OR|0",
@@ -2423,7 +2863,7 @@
       "function": "_region_gate_menu",
       "kind": "action",
       "label": "OR",
-      "line": 1117
+      "line": 1127
     },
     {
       "key": "src/smage/modules/region/page.py|_region_gate_menu|action|Rename|0",
@@ -2431,7 +2871,7 @@
       "function": "_region_gate_menu",
       "kind": "action",
       "label": "Rename",
-      "line": 1110
+      "line": 1120
     },
     {
       "key": "src/smage/modules/region/page.py|_region_gate_menu|menu|Boolean gating|0",
@@ -2439,7 +2879,7 @@
       "function": "_region_gate_menu",
       "kind": "menu",
       "label": "Boolean gating",
-      "line": 1114
+      "line": 1124
     },
     {
       "key": "src/smage/modules/region/page.py|_region_left_panel|button|Add New Region|0",
@@ -2447,7 +2887,7 @@
       "function": "_region_left_panel",
       "kind": "button",
       "label": "Add New Region",
-      "line": 495
+      "line": 494
     },
     {
       "key": "src/smage/modules/region/page.py|_region_left_panel|button|Select files…|0",
@@ -2455,7 +2895,7 @@
       "function": "_region_left_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 391
+      "line": 390
     },
     {
       "key": "src/smage/modules/region/page.py|_region_left_panel|list|<dynamic>|0",
@@ -2463,7 +2903,7 @@
       "function": "_region_left_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 397
+      "line": 396
     },
     {
       "key": "src/smage/modules/region/page.py|_region_left_panel|splitter|<dynamic>|0",
@@ -2471,7 +2911,7 @@
       "function": "_region_left_panel",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 414
+      "line": 413
     },
     {
       "key": "src/smage/modules/region/page.py|_region_left_panel|tree|<dynamic>|0",
@@ -2479,7 +2919,7 @@
       "function": "_region_left_panel",
       "kind": "tree",
       "label": "<dynamic>",
-      "line": 428
+      "line": 427
     },
     {
       "key": "src/smage/modules/region/page.py|_region_left_panel|tree|<dynamic>|1",
@@ -2487,7 +2927,7 @@
       "function": "_region_left_panel",
       "kind": "tree",
       "label": "<dynamic>",
-      "line": 455
+      "line": 454
     },
     {
       "key": "src/smage/modules/region/page.py|_region_middle_panel|button|<dynamic>|0",
@@ -2495,7 +2935,7 @@
       "function": "_region_middle_panel",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 539
+      "line": 538
     },
     {
       "key": "src/smage/modules/region/page.py|_region_middle_panel|button|<dynamic>|1",
@@ -2503,7 +2943,7 @@
       "function": "_region_middle_panel",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 558
+      "line": 557
     },
     {
       "key": "src/smage/modules/region/page.py|_region_middle_panel|splitter|<dynamic>|0",
@@ -2511,7 +2951,7 @@
       "function": "_region_middle_panel",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 647
+      "line": 651
     },
     {
       "key": "src/smage/modules/region/page.py|_region_rebuild_detect_panel|button|<dynamic>|0",
@@ -2519,7 +2959,7 @@
       "function": "_region_rebuild_detect_panel",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 3252
+      "line": 3310
     },
     {
       "key": "src/smage/modules/region/page.py|_region_rebuild_detect_panel|button|Detect Region|0",
@@ -2527,7 +2967,7 @@
       "function": "_region_rebuild_detect_panel",
       "kind": "button",
       "label": "Detect Region",
-      "line": 3304
+      "line": 3362
     },
     {
       "key": "src/smage/modules/region/page.py|_region_region_menu|action|Add Sample…|0",
@@ -2535,7 +2975,7 @@
       "function": "_region_region_menu",
       "kind": "action",
       "label": "Add Sample…",
-      "line": 2572
+      "line": 2609
     },
     {
       "key": "src/smage/modules/region/page.py|_region_region_menu|action|Add Sub-region|0",
@@ -2543,7 +2983,7 @@
       "function": "_region_region_menu",
       "kind": "action",
       "label": "Add Sub-region",
-      "line": 2573
+      "line": 2610
     },
     {
       "key": "src/smage/modules/region/page.py|_region_region_menu|action|Copy Branch|0",
@@ -2551,7 +2991,7 @@
       "function": "_region_region_menu",
       "kind": "action",
       "label": "Copy Branch",
-      "line": 2576
+      "line": 2613
     },
     {
       "key": "src/smage/modules/region/page.py|_region_region_menu|action|Delete|0",
@@ -2559,7 +2999,7 @@
       "function": "_region_region_menu",
       "kind": "action",
       "label": "Delete",
-      "line": 2579
+      "line": 2616
     },
     {
       "key": "src/smage/modules/region/page.py|_region_region_menu|action|Edit boundary…|0",
@@ -2567,7 +3007,7 @@
       "function": "_region_region_menu",
       "kind": "action",
       "label": "Edit boundary…",
-      "line": 2574
+      "line": 2611
     },
     {
       "key": "src/smage/modules/region/page.py|_region_region_menu|action|Paste Branch|0",
@@ -2575,7 +3015,7 @@
       "function": "_region_region_menu",
       "kind": "action",
       "label": "Paste Branch",
-      "line": 2577
+      "line": 2614
     },
     {
       "key": "src/smage/modules/region/page.py|_region_region_menu|action|Rename|0",
@@ -2583,7 +3023,7 @@
       "function": "_region_region_menu",
       "kind": "action",
       "label": "Rename",
-      "line": 2570
+      "line": 2607
     },
     {
       "key": "src/smage/modules/region/page.py|_region_right_panel|button|<dynamic>|0",
@@ -2591,7 +3031,7 @@
       "function": "_region_right_panel",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 690
+      "line": 700
     },
     {
       "key": "src/smage/modules/region/page.py|_region_right_panel|button|<dynamic>|1",
@@ -2599,7 +3039,7 @@
       "function": "_region_right_panel",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 706
+      "line": 716
     },
     {
       "key": "src/smage/modules/region/page.py|_region_right_panel|button|Reset to default|0",
@@ -2607,7 +3047,7 @@
       "function": "_region_right_panel",
       "kind": "button",
       "label": "Reset to default",
-      "line": 723
+      "line": 733
     },
     {
       "key": "src/smage/modules/region/page.py|_region_right_panel|slider|<dynamic>|0",
@@ -2615,7 +3055,7 @@
       "function": "_region_right_panel",
       "kind": "slider",
       "label": "<dynamic>",
-      "line": 696
+      "line": 706
     },
     {
       "key": "src/smage/modules/region/page.py|_region_right_panel|splitter|<dynamic>|0",
@@ -2623,7 +3063,39 @@
       "function": "_region_right_panel",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 750
+      "line": 760
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_RSBooleanDialog.__init__|button|Select regions…|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_RSBooleanDialog.__init__",
+      "kind": "button",
+      "label": "Select regions…",
+      "line": 968
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_RSBooleanDialog.__init__|combo|<dynamic>|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_RSBooleanDialog.__init__",
+      "kind": "combo",
+      "label": "<dynamic>",
+      "line": 944
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_RSBooleanDialog.__init__|combo|<dynamic>|1",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_RSBooleanDialog.__init__",
+      "kind": "combo",
+      "label": "<dynamic>",
+      "line": 953
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_RSBooleanDialog.__init__|list|<dynamic>|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_RSBooleanDialog.__init__",
+      "kind": "list",
+      "label": "<dynamic>",
+      "line": 972
     },
     {
       "key": "src/smage/modules/region_size/page.py|_build_region_size_page|button|Close|0",
@@ -2631,7 +3103,7 @@
       "function": "_build_region_size_page",
       "kind": "button",
       "label": "Close",
-      "line": 164
+      "line": 392
     },
     {
       "key": "src/smage/modules/region_size/page.py|_build_region_size_page|button|Save|0",
@@ -2639,7 +3111,7 @@
       "function": "_build_region_size_page",
       "kind": "button",
       "label": "Save",
-      "line": 161
+      "line": 389
     },
     {
       "key": "src/smage/modules/region_size/page.py|_build_region_size_page|splitter|<dynamic>|0",
@@ -2647,7 +3119,55 @@
       "function": "_build_region_size_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 209
+      "line": 447
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_rs_area_panel|radio|Coordinate area|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_rs_area_panel",
+      "kind": "radio",
+      "label": "Coordinate area",
+      "line": 710
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_rs_area_panel|radio|Events|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_rs_area_panel",
+      "kind": "radio",
+      "label": "Events",
+      "line": 709
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_rs_area_panel|radio|Pixels|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_rs_area_panel",
+      "kind": "radio",
+      "label": "Pixels",
+      "line": 697
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_rs_boolean_panel|button|Add boolean region…|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_rs_boolean_panel",
+      "kind": "button",
+      "label": "Add boolean region…",
+      "line": 597
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_rs_boolean_panel|button|Delete|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_rs_boolean_panel",
+      "kind": "button",
+      "label": "Delete",
+      "line": 601
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_rs_boolean_panel|list|<dynamic>|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_rs_boolean_panel",
+      "kind": "list",
+      "label": "<dynamic>",
+      "line": 609
     },
     {
       "key": "src/smage/modules/region_size/page.py|_rs_files_panel|button|Select files…|0",
@@ -2655,7 +3175,7 @@
       "function": "_rs_files_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 239
+      "line": 477
     },
     {
       "key": "src/smage/modules/region_size/page.py|_rs_files_panel|list|<dynamic>|0",
@@ -2663,7 +3183,7 @@
       "function": "_rs_files_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 244
+      "line": 482
     },
     {
       "key": "src/smage/modules/region_size/page.py|_rs_regions_panel|button|Calculate|0",
@@ -2671,7 +3191,15 @@
       "function": "_rs_regions_panel",
       "kind": "button",
       "label": "Calculate",
-      "line": 282
+      "line": 538
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_rs_regions_panel|button|Cancel|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_rs_regions_panel",
+      "kind": "button",
+      "label": "Cancel",
+      "line": 543
     },
     {
       "key": "src/smage/modules/region_size/page.py|_rs_regions_panel|button|Select regions…|0",
@@ -2679,7 +3207,7 @@
       "function": "_rs_regions_panel",
       "kind": "button",
       "label": "Select regions…",
-      "line": 267
+      "line": 514
     },
     {
       "key": "src/smage/modules/region_size/page.py|_rs_regions_panel|list|<dynamic>|0",
@@ -2687,7 +3215,15 @@
       "function": "_rs_regions_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 272
+      "line": 519
+    },
+    {
+      "key": "src/smage/modules/region_size/page.py|_rs_regions_panel|splitter|<dynamic>|0",
+      "file": "src/smage/modules/region_size/page.py",
+      "function": "_rs_regions_panel",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 559
     },
     {
       "key": "src/smage/modules/region_size/page.py|_rs_table_panel|button|Copy table|0",
@@ -2695,7 +3231,7 @@
       "function": "_rs_table_panel",
       "kind": "button",
       "label": "Copy table",
-      "line": 319
+      "line": 799
     },
     {
       "key": "src/smage/modules/region_size/page.py|_rs_table_panel|splitter|<dynamic>|0",
@@ -2703,7 +3239,351 @@
       "function": "_rs_table_panel",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 310
+      "line": 790
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_build_region_page|button|Close|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_build_region_page",
+      "kind": "button",
+      "label": "Close",
+      "line": 394
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_build_region_page|button|Save|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_build_region_page",
+      "kind": "button",
+      "label": "Save",
+      "line": 391
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_build_region_page|splitter|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_build_region_page",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 589
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_add_and_or_gate|button|Cancel|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_add_and_or_gate",
+      "kind": "button",
+      "label": "Cancel",
+      "line": 2052
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_add_and_or_gate|button|OK|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_add_and_or_gate",
+      "kind": "button",
+      "label": "OK",
+      "line": 2051
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_add_and_or_gate|checkbox|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_add_and_or_gate",
+      "kind": "checkbox",
+      "label": "<dynamic>",
+      "line": 2047
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_build_channel_cells|button|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_build_channel_cells",
+      "kind": "button",
+      "label": "<dynamic>",
+      "line": 3643
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_build_channel_cells|checkbox|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_build_channel_cells",
+      "kind": "checkbox",
+      "label": "<dynamic>",
+      "line": 3661
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_gate_menu|action|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_gate_menu",
+      "kind": "action",
+      "label": "<dynamic>",
+      "line": 1910
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_gate_menu|action|<dynamic>|1",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_gate_menu",
+      "kind": "action",
+      "label": "<dynamic>",
+      "line": 1917
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_gate_menu|action|AND|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_gate_menu",
+      "kind": "action",
+      "label": "AND",
+      "line": 1899
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_gate_menu|action|Delete gate|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_gate_menu",
+      "kind": "action",
+      "label": "Delete gate",
+      "line": 1894
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_gate_menu|action|NOT|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_gate_menu",
+      "kind": "action",
+      "label": "NOT",
+      "line": 1898
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_gate_menu|action|OR|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_gate_menu",
+      "kind": "action",
+      "label": "OR",
+      "line": 1900
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_gate_menu|action|Rename|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_gate_menu",
+      "kind": "action",
+      "label": "Rename",
+      "line": 1893
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_gate_menu|menu|Boolean gating|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_gate_menu",
+      "kind": "menu",
+      "label": "Boolean gating",
+      "line": 1897
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_left_panel|button|Add New Region|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_left_panel",
+      "kind": "button",
+      "label": "Add New Region",
+      "line": 752
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_left_panel|button|Select files…|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_left_panel",
+      "kind": "button",
+      "label": "Select files…",
+      "line": 626
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_left_panel|list|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_left_panel",
+      "kind": "list",
+      "label": "<dynamic>",
+      "line": 632
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_left_panel|splitter|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_left_panel",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 653
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_left_panel|splitter|<dynamic>|1",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_left_panel",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 662
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_left_panel|tree|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_left_panel",
+      "kind": "tree",
+      "label": "<dynamic>",
+      "line": 676
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_middle_panel|button|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_middle_panel",
+      "kind": "button",
+      "label": "<dynamic>",
+      "line": 907
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_middle_panel|button|<dynamic>|1",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_middle_panel",
+      "kind": "button",
+      "label": "<dynamic>",
+      "line": 926
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_middle_panel|button|Region move|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_middle_panel",
+      "kind": "button",
+      "label": "Region move",
+      "line": 941
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_middle_panel|splitter|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_middle_panel",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 1051
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_rebuild_detect_panel|button|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_rebuild_detect_panel",
+      "kind": "button",
+      "label": "<dynamic>",
+      "line": 5112
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_rebuild_detect_panel|button|Detect Region|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_rebuild_detect_panel",
+      "kind": "button",
+      "label": "Detect Region",
+      "line": 5362
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_rebuild_detect_panel|checkbox|Fill holes|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_rebuild_detect_panel",
+      "kind": "checkbox",
+      "label": "Fill holes",
+      "line": 5277
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_rebuild_detect_panel|checkbox|Show|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_rebuild_detect_panel",
+      "kind": "checkbox",
+      "label": "Show",
+      "line": 5180
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_rebuild_settings|lineedit|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_rebuild_settings",
+      "kind": "lineedit",
+      "label": "<dynamic>",
+      "line": 1689
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_region_menu|action|Add Sample…|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_region_menu",
+      "kind": "action",
+      "label": "Add Sample…",
+      "line": 4306
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_region_menu|action|Add Sub-region|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_region_menu",
+      "kind": "action",
+      "label": "Add Sub-region",
+      "line": 4307
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_region_menu|action|Copy Branch|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_region_menu",
+      "kind": "action",
+      "label": "Copy Branch",
+      "line": 4310
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_region_menu|action|Delete|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_region_menu",
+      "kind": "action",
+      "label": "Delete",
+      "line": 4313
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_region_menu|action|Edit boundary…|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_region_menu",
+      "kind": "action",
+      "label": "Edit boundary…",
+      "line": 4308
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_region_menu|action|Paste Branch|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_region_menu",
+      "kind": "action",
+      "label": "Paste Branch",
+      "line": 4311
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_region_menu|action|Rename|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_region_menu",
+      "kind": "action",
+      "label": "Rename",
+      "line": 4304
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_right_panel|button|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_right_panel",
+      "kind": "button",
+      "label": "<dynamic>",
+      "line": 1100
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_right_panel|button|<dynamic>|1",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_right_panel",
+      "kind": "button",
+      "label": "<dynamic>",
+      "line": 1116
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_right_panel|button|Reset to default|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_right_panel",
+      "kind": "button",
+      "label": "Reset to default",
+      "line": 1133
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_right_panel|slider|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_right_panel",
+      "kind": "slider",
+      "label": "<dynamic>",
+      "line": 1106
+    },
+    {
+      "key": "src/smage/modules/region_table/page.py|_region_right_panel|splitter|<dynamic>|0",
+      "file": "src/smage/modules/region_table/page.py",
+      "function": "_region_right_panel",
+      "kind": "splitter",
+      "label": "<dynamic>",
+      "line": 1160
     },
     {
       "key": "src/smage/modules/rename/page.py|_build_rename_page|button|Close|0",
@@ -2799,7 +3679,7 @@
       "function": "_build_scaling_page",
       "kind": "button",
       "label": "Close",
-      "line": 380
+      "line": 393
     },
     {
       "key": "src/smage/modules/scale/page.py|_build_scaling_page|button|Save|0",
@@ -2807,7 +3687,7 @@
       "function": "_build_scaling_page",
       "kind": "button",
       "label": "Save",
-      "line": 377
+      "line": 390
     },
     {
       "key": "src/smage/modules/scale/page.py|_build_scaling_page|splitter|<dynamic>|0",
@@ -2815,7 +3695,7 @@
       "function": "_build_scaling_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 415
+      "line": 428
     },
     {
       "key": "src/smage/modules/scale/page.py|_build_scaling_page|splitter|<dynamic>|1",
@@ -2823,7 +3703,7 @@
       "function": "_build_scaling_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 536
+      "line": 558
     },
     {
       "key": "src/smage/modules/scale/page.py|_build_scaling_page|table|<dynamic>|0",
@@ -2831,7 +3711,7 @@
       "function": "_build_scaling_page",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 429
+      "line": 442
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_apply_panel|button|Apply|0",
@@ -2839,7 +3719,7 @@
       "function": "_scaling_apply_panel",
       "kind": "button",
       "label": "Apply",
-      "line": 255
+      "line": 268
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_apply_panel|button|Select variables…|0",
@@ -2847,7 +3727,7 @@
       "function": "_scaling_apply_panel",
       "kind": "button",
       "label": "Select variables…",
-      "line": 196
+      "line": 209
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_apply_panel|lineedit|<dynamic>|0",
@@ -2855,7 +3735,7 @@
       "function": "_scaling_apply_panel",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 226
+      "line": 239
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_apply_panel|lineedit|<dynamic>|1",
@@ -2863,7 +3743,7 @@
       "function": "_scaling_apply_panel",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 234
+      "line": 247
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_apply_panel|lineedit|<dynamic>|2",
@@ -2871,7 +3751,7 @@
       "function": "_scaling_apply_panel",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 239
+      "line": 252
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_apply_panel|list|<dynamic>|0",
@@ -2879,7 +3759,7 @@
       "function": "_scaling_apply_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 205
+      "line": 218
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_files_panel|button|Select files…|0",
@@ -2887,7 +3767,7 @@
       "function": "_scaling_files_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 128
+      "line": 140
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_files_panel|list|<dynamic>|0",
@@ -2895,7 +3775,7 @@
       "function": "_scaling_files_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 135
+      "line": 147
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_populate_table|lineedit|<dynamic>|0",
@@ -2903,7 +3783,7 @@
       "function": "_scaling_populate_table",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 590
+      "line": 618
     },
     {
       "key": "src/smage/modules/scale/page.py|_scaling_populate_table|lineedit|<dynamic>|1",
@@ -2911,7 +3791,7 @@
       "function": "_scaling_populate_table",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 601
+      "line": 629
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_build_segmentation_page|button|Close|0",
@@ -2919,7 +3799,7 @@
       "function": "_build_segmentation_page",
       "kind": "button",
       "label": "Close",
-      "line": 238
+      "line": 258
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_build_segmentation_page|button|Save|0",
@@ -2927,7 +3807,7 @@
       "function": "_build_segmentation_page",
       "kind": "button",
       "label": "Save",
-      "line": 235
+      "line": 255
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_build_segmentation_page|splitter|<dynamic>|0",
@@ -2935,15 +3815,7 @@
       "function": "_build_segmentation_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 282
-    },
-    {
-      "key": "src/smage/modules/segmentation/page.py|_seg_external_method_panel|button|Calculate|0",
-      "file": "src/smage/modules/segmentation/page.py",
-      "function": "_seg_external_method_panel",
-      "kind": "button",
-      "label": "Calculate",
-      "line": 1004
+      "line": 320
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_seg_external_method_panel|list|<dynamic>|0",
@@ -2951,7 +3823,7 @@
       "function": "_seg_external_method_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 901
+      "line": 1035
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_seg_files_panel|button|Select Files|0",
@@ -2959,7 +3831,7 @@
       "function": "_seg_files_panel",
       "kind": "button",
       "label": "Select Files",
-      "line": 403
+      "line": 441
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_seg_files_panel|lineedit|<dynamic>|0",
@@ -2967,7 +3839,7 @@
       "function": "_seg_files_panel",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 430
+      "line": 481
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_seg_files_panel|splitter|<dynamic>|0",
@@ -2975,7 +3847,7 @@
       "function": "_seg_files_panel",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 445
+      "line": 496
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_seg_files_panel|table|<dynamic>|0",
@@ -2983,7 +3855,15 @@
       "function": "_seg_files_panel",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 410
+      "line": 448
+    },
+    {
+      "key": "src/smage/modules/segmentation/page.py|_seg_mask_input_panel|button|Cancel|0",
+      "file": "src/smage/modules/segmentation/page.py",
+      "function": "_seg_mask_input_panel",
+      "kind": "button",
+      "label": "Cancel",
+      "line": 1212
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_seg_mask_input_panel|button|Import|0",
@@ -2991,7 +3871,7 @@
       "function": "_seg_mask_input_panel",
       "kind": "button",
       "label": "Import",
-      "line": 1069
+      "line": 1205
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_seg_mask_input_panel|table|<dynamic>|0",
@@ -2999,15 +3879,7 @@
       "function": "_seg_mask_input_panel",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 1053
-    },
-    {
-      "key": "src/smage/modules/segmentation/page.py|_seg_method_params_panel|button|Calculate|0",
-      "file": "src/smage/modules/segmentation/page.py",
-      "function": "_seg_method_params_panel",
-      "kind": "button",
-      "label": "Calculate",
-      "line": 786
+      "line": 1185
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_seg_method_params_panel|checkbox|Split touching nuclei|0",
@@ -3015,7 +3887,7 @@
       "function": "_seg_method_params_panel",
       "kind": "checkbox",
       "label": "Split touching nuclei",
-      "line": 756
+      "line": 892
     },
     {
       "key": "src/smage/modules/segmentation/page.py|_seg_refresh_input_table|button|<dynamic>|0",
@@ -3023,7 +3895,23 @@
       "function": "_seg_refresh_input_table",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 1115
+      "line": 1264
+    },
+    {
+      "key": "src/smage/modules/segmentation/page.py|_seg_run_controls|button|Calculate|0",
+      "file": "src/smage/modules/segmentation/page.py",
+      "function": "_seg_run_controls",
+      "kind": "button",
+      "label": "Calculate",
+      "line": 787
+    },
+    {
+      "key": "src/smage/modules/segmentation/page.py|_seg_run_controls|button|Cancel|0",
+      "file": "src/smage/modules/segmentation/page.py",
+      "function": "_seg_run_controls",
+      "kind": "button",
+      "label": "Cancel",
+      "line": 794
     },
     {
       "key": "src/smage/modules/subsample/page.py|_build_subsample_page|button|Close|0",
@@ -3031,7 +3919,7 @@
       "function": "_build_subsample_page",
       "kind": "button",
       "label": "Close",
-      "line": 194
+      "line": 197
     },
     {
       "key": "src/smage/modules/subsample/page.py|_build_subsample_page|button|Save|0",
@@ -3039,7 +3927,7 @@
       "function": "_build_subsample_page",
       "kind": "button",
       "label": "Save",
-      "line": 191
+      "line": 194
     },
     {
       "key": "src/smage/modules/subsample/page.py|_build_subsample_page|splitter|<dynamic>|0",
@@ -3047,7 +3935,47 @@
       "function": "_build_subsample_page",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 225
+      "line": 250
+    },
+    {
+      "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Cancel|0",
+      "file": "src/smage/modules/subsample/page.py",
+      "function": "_subs_settings_panel",
+      "kind": "button",
+      "label": "Cancel",
+      "line": 399
+    },
+    {
+      "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Clear|0",
+      "file": "src/smage/modules/subsample/page.py",
+      "function": "_subs_settings_panel",
+      "kind": "button",
+      "label": "Clear",
+      "line": 315
+    },
+    {
+      "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Continue|0",
+      "file": "src/smage/modules/subsample/page.py",
+      "function": "_subs_settings_panel",
+      "kind": "button",
+      "label": "Continue",
+      "line": 397
+    },
+    {
+      "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Estimate|0",
+      "file": "src/smage/modules/subsample/page.py",
+      "function": "_subs_settings_panel",
+      "kind": "button",
+      "label": "Estimate",
+      "line": 393
+    },
+    {
+      "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Pause|0",
+      "file": "src/smage/modules/subsample/page.py",
+      "function": "_subs_settings_panel",
+      "kind": "button",
+      "label": "Pause",
+      "line": 395
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Select files…|0",
@@ -3055,7 +3983,15 @@
       "function": "_subs_settings_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 254
+      "line": 289
+    },
+    {
+      "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|button|Select gates…|0",
+      "file": "src/smage/modules/subsample/page.py",
+      "function": "_subs_settings_panel",
+      "kind": "button",
+      "label": "Select gates…",
+      "line": 312
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|list|<dynamic>|0",
@@ -3063,7 +3999,15 @@
       "function": "_subs_settings_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 258
+      "line": 293
+    },
+    {
+      "key": "src/smage/modules/subsample/page.py|_subs_settings_panel|list|<dynamic>|1",
+      "file": "src/smage/modules/subsample/page.py",
+      "function": "_subs_settings_panel",
+      "kind": "list",
+      "label": "<dynamic>",
+      "line": 322
     },
     {
       "key": "src/smage/modules/subsample/page.py|_subs_table_panel|table|<dynamic>|0",
@@ -3071,7 +4015,7 @@
       "function": "_subs_table_panel",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 330
+      "line": 456
     },
     {
       "key": "src/smage/modules/subset/page.py|_build_subset_page|button|Close|0",
@@ -3103,15 +4047,7 @@
       "function": "_subset_columns_panel",
       "kind": "button",
       "label": "Select columns…",
-      "line": 133
-    },
-    {
-      "key": "src/smage/modules/subset/page.py|_subset_columns_panel|list|<dynamic>|0",
-      "file": "src/smage/modules/subset/page.py",
-      "function": "_subset_columns_panel",
-      "kind": "list",
-      "label": "<dynamic>",
-      "line": 137
+      "line": 134
     },
     {
       "key": "src/smage/modules/subset/page.py|_subset_files_panel|button|Select files…|0",
@@ -3135,7 +4071,7 @@
       "function": "_build_unmix_page",
       "kind": "button",
       "label": "Close",
-      "line": 267
+      "line": 280
     },
     {
       "key": "src/smage/modules/unmix/page.py|_build_unmix_page|button|Save|0",
@@ -3143,7 +4079,7 @@
       "function": "_build_unmix_page",
       "kind": "button",
       "label": "Save",
-      "line": 264
+      "line": 277
     },
     {
       "key": "src/smage/modules/unmix/page.py|_build_unmix_page|tabs|<dynamic>|0",
@@ -3151,7 +4087,7 @@
       "function": "_build_unmix_page",
       "kind": "tabs",
       "label": "<dynamic>",
-      "line": 340
+      "line": 356
     },
     {
       "key": "src/smage/modules/unmix/page.py|_build_unmix_page|tab|Matrix & Unmixing|0",
@@ -3159,7 +4095,7 @@
       "function": "_build_unmix_page",
       "kind": "tab",
       "label": "Matrix & Unmixing",
-      "line": 342
+      "line": 358
     },
     {
       "key": "src/smage/modules/unmix/page.py|_build_unmix_page|tab|Spectrum Extraction|0",
@@ -3167,7 +4103,7 @@
       "function": "_build_unmix_page",
       "kind": "tab",
       "label": "Spectrum Extraction",
-      "line": 341
+      "line": 357
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_curve_settings_content|button|<dynamic>|0",
@@ -3175,7 +4111,7 @@
       "function": "_unmix_curve_settings_content",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 2159
+      "line": 2870
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_curve_settings_content|button|Reset colours to defaults|0",
@@ -3183,7 +4119,7 @@
       "function": "_unmix_curve_settings_content",
       "kind": "button",
       "label": "Reset colours to defaults",
-      "line": 2183
+      "line": 2894
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_curve_settings_content|checkbox|<dynamic>|0",
@@ -3191,7 +4127,7 @@
       "function": "_unmix_curve_settings_content",
       "kind": "checkbox",
       "label": "<dynamic>",
-      "line": 2136
+      "line": 2847
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_extraction_subpage|splitter|<dynamic>|0",
@@ -3199,7 +4135,7 @@
       "function": "_unmix_extraction_subpage",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 366
+      "line": 382
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_fill_signature_row|checkbox|<dynamic>|0",
@@ -3207,7 +4143,7 @@
       "function": "_unmix_fill_signature_row",
       "kind": "checkbox",
       "label": "<dynamic>",
-      "line": 2596
+      "line": 3350
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_fill_signature_row|lineedit|<dynamic>|0",
@@ -3215,7 +4151,7 @@
       "function": "_unmix_fill_signature_row",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 2606
+      "line": 3360
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_grid_settings_content|button|<dynamic>|0",
@@ -3223,7 +4159,7 @@
       "function": "_unmix_grid_settings_content",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 2028
+      "line": 2739
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_grid_settings_content|button|<dynamic>|1",
@@ -3231,7 +4167,7 @@
       "function": "_unmix_grid_settings_content",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 2034
+      "line": 2745
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_grid_settings_content|checkbox|Auto number color|0",
@@ -3239,7 +4175,7 @@
       "function": "_unmix_grid_settings_content",
       "kind": "checkbox",
       "label": "Auto number color",
-      "line": 2022
+      "line": 2733
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_grid_settings_content|checkbox|Show numbers|0",
@@ -3247,7 +4183,7 @@
       "function": "_unmix_grid_settings_content",
       "kind": "checkbox",
       "label": "Show numbers",
-      "line": 2017
+      "line": 2728
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_heatmap_menu|action|Save as…|0",
@@ -3255,15 +4191,23 @@
       "function": "_unmix_heatmap_menu",
       "kind": "action",
       "label": "Save as…",
-      "line": 3659
+      "line": 4418
     },
     {
-      "key": "src/smage/modules/unmix/page.py|_unmix_image_panel|button|Unmix for image|0",
+      "key": "src/smage/modules/unmix/page.py|_unmix_image_panel|button|Cancel|0",
       "file": "src/smage/modules/unmix/page.py",
       "function": "_unmix_image_panel",
       "kind": "button",
-      "label": "Unmix for image",
-      "line": 2540
+      "label": "Cancel",
+      "line": 3293
+    },
+    {
+      "key": "src/smage/modules/unmix/page.py|_unmix_image_panel|button|Run unmix|0",
+      "file": "src/smage/modules/unmix/page.py",
+      "function": "_unmix_image_panel",
+      "kind": "button",
+      "label": "Run unmix",
+      "line": 3284
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_image_panel|text|<dynamic>|0",
@@ -3271,7 +4215,7 @@
       "function": "_unmix_image_panel",
       "kind": "text",
       "label": "<dynamic>",
-      "line": 2551
+      "line": 3305
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_manual_signature_page|button|Paste matrix|0",
@@ -3279,7 +4223,7 @@
       "function": "_unmix_manual_signature_page",
       "kind": "button",
       "label": "Paste matrix",
-      "line": 2444
+      "line": 3159
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_manual_signature_page|table|<dynamic>|0",
@@ -3287,7 +4231,7 @@
       "function": "_unmix_manual_signature_page",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 2465
+      "line": 3180
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_matrix_panel|tabs|<dynamic>|0",
@@ -3295,7 +4239,7 @@
       "function": "_unmix_matrix_panel",
       "kind": "tabs",
       "label": "<dynamic>",
-      "line": 1816
+      "line": 2521
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_matrix_panel|tab|Signature curves|0",
@@ -3303,7 +4247,7 @@
       "function": "_unmix_matrix_panel",
       "kind": "tab",
       "label": "Signature curves",
-      "line": 1819
+      "line": 2524
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_matrix_panel|tab|Signature matrix|0",
@@ -3311,7 +4255,7 @@
       "function": "_unmix_matrix_panel",
       "kind": "tab",
       "label": "Signature matrix",
-      "line": 1818
+      "line": 2523
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_matrix_panel|tab|Similarity matrix|0",
@@ -3319,7 +4263,7 @@
       "function": "_unmix_matrix_panel",
       "kind": "tab",
       "label": "Similarity matrix",
-      "line": 1820
+      "line": 2525
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_matrix_subpage|splitter|<dynamic>|0",
@@ -3327,7 +4271,7 @@
       "function": "_unmix_matrix_subpage",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 1775
+      "line": 2480
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_matrix_subpage|splitter|<dynamic>|1",
@@ -3335,7 +4279,7 @@
       "function": "_unmix_matrix_subpage",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 1783
+      "line": 2488
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_matrix_subpage|splitter|<dynamic>|2",
@@ -3343,7 +4287,7 @@
       "function": "_unmix_matrix_subpage",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 1786
+      "line": 2491
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_matrix_subpage|splitter|<dynamic>|3",
@@ -3351,7 +4295,7 @@
       "function": "_unmix_matrix_subpage",
       "kind": "splitter",
       "label": "<dynamic>",
-      "line": 1798
+      "line": 2503
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_plot_menu|action|Save as…|0",
@@ -3359,7 +4303,7 @@
       "function": "_unmix_plot_menu",
       "kind": "action",
       "label": "Save as…",
-      "line": 3686
+      "line": 4445
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_rebuild_spectrum_settings|button|<dynamic>|0",
@@ -3367,7 +4311,7 @@
       "function": "_unmix_rebuild_spectrum_settings",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 1693
+      "line": 2398
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_rebuild_spectrum_settings|button|Set|0",
@@ -3375,7 +4319,7 @@
       "function": "_unmix_rebuild_spectrum_settings",
       "kind": "button",
       "label": "Set",
-      "line": 1637
+      "line": 2342
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_rebuild_spectrum_settings|combo|<dynamic>|0",
@@ -3383,7 +4327,7 @@
       "function": "_unmix_rebuild_spectrum_settings",
       "kind": "combo",
       "label": "<dynamic>",
-      "line": 1613
+      "line": 2318
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_rebuild_spectrum_settings|list|<dynamic>|0",
@@ -3391,7 +4335,7 @@
       "function": "_unmix_rebuild_spectrum_settings",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 1656
+      "line": 2361
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_reset_spectrum_source|button|Cancel|0",
@@ -3399,7 +4343,7 @@
       "function": "_unmix_reset_spectrum_source",
       "kind": "button",
       "label": "Cancel",
-      "line": 1145
+      "line": 1850
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_reset_spectrum_source|button|OK|0",
@@ -3407,7 +4351,7 @@
       "function": "_unmix_reset_spectrum_source",
       "kind": "button",
       "label": "OK",
-      "line": 1144
+      "line": 1849
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_reset_spectrum_source|combo|<dynamic>|0",
@@ -3415,7 +4359,7 @@
       "function": "_unmix_reset_spectrum_source",
       "kind": "combo",
       "label": "<dynamic>",
-      "line": 1138
+      "line": 1843
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_sample_panel|button|Select files…|0",
@@ -3423,7 +4367,7 @@
       "function": "_unmix_sample_panel",
       "kind": "button",
       "label": "Select files…",
-      "line": 2497
+      "line": 3212
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_sample_panel|list|<dynamic>|0",
@@ -3431,7 +4375,7 @@
       "function": "_unmix_sample_panel",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 2505
+      "line": 3220
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_signature_header_menu|action|<dynamic>|0",
@@ -3439,7 +4383,7 @@
       "function": "_unmix_signature_header_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2688
+      "line": 3442
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_signature_menu|action|<dynamic>|0",
@@ -3447,7 +4391,7 @@
       "function": "_unmix_signature_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2672
+      "line": 3426
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_signature_widget_menu|action|<dynamic>|0",
@@ -3455,7 +4399,7 @@
       "function": "_unmix_signature_widget_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 2714
+      "line": 3468
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_spectra_signature_page|button|Add signature|0",
@@ -3463,7 +4407,7 @@
       "function": "_unmix_spectra_signature_page",
       "kind": "button",
       "label": "Add signature",
-      "line": 2388
+      "line": 3103
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_spectra_signature_page|table|<dynamic>|0",
@@ -3471,7 +4415,7 @@
       "function": "_unmix_spectra_signature_page",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 2397
+      "line": 3112
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_spectrum_area|button|New gate tree|0",
@@ -3479,7 +4423,7 @@
       "function": "_unmix_spectrum_area",
       "kind": "button",
       "label": "New gate tree",
-      "line": 443
+      "line": 467
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_spectrum_area|list|<dynamic>|0",
@@ -3487,7 +4431,7 @@
       "function": "_unmix_spectrum_area",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 412
+      "line": 436
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_spectrum_context_menu|action|<dynamic>|0",
@@ -3495,7 +4439,7 @@
       "function": "_unmix_spectrum_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 1052
+      "line": 1757
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_spectrum_context_menu|action|<dynamic>|1",
@@ -3503,7 +4447,7 @@
       "function": "_unmix_spectrum_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 1056
+      "line": 1761
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_spectrum_context_menu|action|<dynamic>|2",
@@ -3511,7 +4455,7 @@
       "function": "_unmix_spectrum_context_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 1061
+      "line": 1766
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_spectrum_menu|action|<dynamic>|0",
@@ -3519,7 +4463,7 @@
       "function": "_unmix_spectrum_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 1177
+      "line": 1882
     },
     {
       "key": "src/smage/modules/unmix/page.py|_unmix_spectrum_menu|action|<dynamic>|1",
@@ -3527,7 +4471,7 @@
       "function": "_unmix_spectrum_menu",
       "kind": "action",
       "label": "<dynamic>",
-      "line": 1184
+      "line": 1889
     },
     {
       "key": "src/smage/widgets/colormap.py|_ColormapPicker.__init__|button|Delete custom|0",
@@ -3535,7 +4479,7 @@
       "function": "_ColormapPicker.__init__",
       "kind": "button",
       "label": "Delete custom",
-      "line": 418
+      "line": 540
     },
     {
       "key": "src/smage/widgets/colormap.py|_ColormapPicker.__init__|button|New custom…|0",
@@ -3543,7 +4487,7 @@
       "function": "_ColormapPicker.__init__",
       "kind": "button",
       "label": "New custom…",
-      "line": 416
+      "line": 538
     },
     {
       "key": "src/smage/widgets/colormap.py|_ColormapPicker.__init__|lineedit|<dynamic>|0",
@@ -3551,7 +4495,7 @@
       "function": "_ColormapPicker.__init__",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 391
+      "line": 513
     },
     {
       "key": "src/smage/widgets/colormap.py|_ColormapPicker.__init__|list|<dynamic>|0",
@@ -3559,7 +4503,7 @@
       "function": "_ColormapPicker.__init__",
       "kind": "list",
       "label": "<dynamic>",
-      "line": 397
+      "line": 519
     },
     {
       "key": "src/smage/widgets/colormap.py|_CustomColormapDialog.__init__|button|Add stop|0",
@@ -3567,7 +4511,7 @@
       "function": "_CustomColormapDialog.__init__",
       "kind": "button",
       "label": "Add stop",
-      "line": 221
+      "line": 343
     },
     {
       "key": "src/smage/widgets/colormap.py|_CustomColormapDialog.__init__|button|Cancel|0",
@@ -3575,7 +4519,7 @@
       "function": "_CustomColormapDialog.__init__",
       "kind": "button",
       "label": "Cancel",
-      "line": 232
+      "line": 354
     },
     {
       "key": "src/smage/widgets/colormap.py|_CustomColormapDialog.__init__|button|OK|0",
@@ -3583,7 +4527,7 @@
       "function": "_CustomColormapDialog.__init__",
       "kind": "button",
       "label": "OK",
-      "line": 234
+      "line": 356
     },
     {
       "key": "src/smage/widgets/colormap.py|_CustomColormapDialog.__init__|lineedit|<dynamic>|0",
@@ -3591,7 +4535,7 @@
       "function": "_CustomColormapDialog.__init__",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 190
+      "line": 312
     },
     {
       "key": "src/smage/widgets/colormap.py|_CustomColormapDialog.__init__|table|<dynamic>|0",
@@ -3599,7 +4543,7 @@
       "function": "_CustomColormapDialog.__init__",
       "kind": "table",
       "label": "<dynamic>",
-      "line": 207
+      "line": 329
     },
     {
       "key": "src/smage/widgets/colormap.py|_CustomColormapDialog._rebuild_table|button|<dynamic>|0",
@@ -3607,7 +4551,7 @@
       "function": "_CustomColormapDialog._rebuild_table",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 297
+      "line": 419
     },
     {
       "key": "src/smage/widgets/colormap.py|_CustomColormapDialog._rebuild_table|button|Remove|0",
@@ -3615,7 +4559,7 @@
       "function": "_CustomColormapDialog._rebuild_table",
       "kind": "button",
       "label": "Remove",
-      "line": 303
+      "line": 425
     },
     {
       "key": "src/smage/widgets/colormap.py|_pick_colormap|button|Cancel|0",
@@ -3623,7 +4567,7 @@
       "function": "_pick_colormap",
       "kind": "button",
       "label": "Cancel",
-      "line": 582
+      "line": 704
     },
     {
       "key": "src/smage/widgets/colormap.py|_pick_colormap|button|OK|0",
@@ -3631,7 +4575,7 @@
       "function": "_pick_colormap",
       "kind": "button",
       "label": "OK",
-      "line": 584
+      "line": 706
     },
     {
       "key": "src/smage/widgets/controls.py|_LogStepSpinBox.__init__|button|<dynamic>|0",
@@ -3639,7 +4583,7 @@
       "function": "_LogStepSpinBox.__init__",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 151
+      "line": 209
     },
     {
       "key": "src/smage/widgets/controls.py|_LogStepSpinBox.__init__|button|<dynamic>|1",
@@ -3647,7 +4591,7 @@
       "function": "_LogStepSpinBox.__init__",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 157
+      "line": 214
     },
     {
       "key": "src/smage/widgets/controls.py|_LogStepSpinBox.__init__|lineedit|<dynamic>|0",
@@ -3655,7 +4599,7 @@
       "function": "_LogStepSpinBox.__init__",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 141
+      "line": 199
     },
     {
       "key": "src/smage/widgets/controls.py|_SizeField.__init__|button|<dynamic>|0",
@@ -3663,7 +4607,7 @@
       "function": "_SizeField.__init__",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 67
+      "line": 117
     },
     {
       "key": "src/smage/widgets/controls.py|_SizeField.__init__|button|<dynamic>|1",
@@ -3671,7 +4615,7 @@
       "function": "_SizeField.__init__",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 72
+      "line": 122
     },
     {
       "key": "src/smage/widgets/controls.py|_SizeField.__init__|lineedit|<dynamic>|0",
@@ -3679,7 +4623,7 @@
       "function": "_SizeField.__init__",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 54
+      "line": 104
     },
     {
       "key": "src/smage/widgets/image_level.py|_image_level_controls|button|Auto set|0",
@@ -3687,7 +4631,7 @@
       "function": "_image_level_controls",
       "kind": "button",
       "label": "Auto set",
-      "line": 79
+      "line": 151
     },
     {
       "key": "src/smage/widgets/image_level.py|_image_level_controls|button|Reset|0",
@@ -3695,7 +4639,7 @@
       "function": "_image_level_controls",
       "kind": "button",
       "label": "Reset",
-      "line": 87
+      "line": 159
     },
     {
       "key": "src/smage/widgets/image_level.py|_image_level_controls|lineedit|<dynamic>|0",
@@ -3703,7 +4647,7 @@
       "function": "_image_level_controls",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 38
+      "line": 103
     },
     {
       "key": "src/smage/widgets/image_level.py|_image_level_controls|lineedit|<dynamic>|1",
@@ -3711,7 +4655,7 @@
       "function": "_image_level_controls",
       "kind": "lineedit",
       "label": "<dynamic>",
-      "line": 51
+      "line": 116
     },
     {
       "key": "src/smage/widgets/panels.py|_file_nav_row|button|<dynamic>|0",
@@ -3719,7 +4663,7 @@
       "function": "_file_nav_row",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 118
+      "line": 121
     },
     {
       "key": "src/smage/widgets/panels.py|_file_nav_row|button|<dynamic>|1",
@@ -3727,7 +4671,7 @@
       "function": "_file_nav_row",
       "kind": "button",
       "label": "<dynamic>",
-      "line": 120
+      "line": 123
     },
     {
       "key": "src/smage/widgets/panels.py|_log_widget|text|<dynamic>|0",

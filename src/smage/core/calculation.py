@@ -15,8 +15,10 @@ import hashlib
 import json
 import math
 
-CALC_TYPES = ("clip", "scale", "add", "contrast")
+CALC_TYPES = ("clip", "scale", "add", "contrast", "boolean")
 SCALE_METHODS = ("log10", "arcsinh")
+# Boolean rows treat any non-zero value as true; NaN counts as false.
+BOOLEAN_OPS = ("and", "or", "not", "xor", "nand", "nor")
 _CONTRAST_LUT_SIZE = 4096
 
 
@@ -121,7 +123,7 @@ def _calculation_stage(params, path_key=None) -> dict | None:
         if not files:
             continue
 
-        if kind == "add":
+        if kind in ("add", "boolean"):
             terms = []
             for term in raw.get("terms") or []:
                 if not isinstance(term, dict):
@@ -129,23 +131,38 @@ def _calculation_stage(params, path_key=None) -> dict | None:
                 name = _source_name(term.get("source"), by_id)
                 if not name:
                     continue
-                try:
-                    weight = float(term.get("weight", 1.0))
-                except (TypeError, ValueError):
-                    weight = 1.0
-                if not math.isfinite(weight):
-                    weight = 1.0
-                terms.append({"source": name, "weight": weight})
+                entry = {"source": name}
+                if kind == "add":
+                    try:
+                        weight = float(term.get("weight", 1.0))
+                    except (TypeError, ValueError):
+                        weight = 1.0
+                    if not math.isfinite(weight):
+                        weight = 1.0
+                    entry["weight"] = weight
+                terms.append(entry)
             if not terms:
                 continue
-            try:
-                constant = float(raw.get("constant") or 0.0)
-            except (TypeError, ValueError):
-                constant = 0.0
-            if not math.isfinite(constant):
-                constant = 0.0
             sources = [term["source"] for term in terms]
-            payload = {"terms": terms, "constant": constant}
+            if kind == "boolean":
+                op = str(raw.get("op") or "and").lower()
+                if op not in BOOLEAN_OPS:
+                    op = "and"
+                if op == "not" and len(terms) != 1:
+                    continue
+                if op == "xor" and len(terms) != 2:
+                    continue
+                if op in ("and", "or", "nand", "nor") and len(terms) < 2:
+                    continue
+                payload = {"op": op}
+            else:
+                try:
+                    constant = float(raw.get("constant") or 0.0)
+                except (TypeError, ValueError):
+                    constant = 0.0
+                if not math.isfinite(constant):
+                    constant = 0.0
+                payload = {"terms": terms, "constant": constant}
         else:
             name = _source_name(raw.get("source"), by_id)
             if not name:
@@ -226,6 +243,7 @@ def _calculation_stage(params, path_key=None) -> dict | None:
             row["payload"].get("domain_min"),
             row["payload"].get("domain_max"),
             row["payload"].get("anchors"),
+            row["payload"].get("op"),
         ]
         for row in rows
     ]
@@ -307,6 +325,26 @@ def _apply_calculation(stage, values, parquet_path=None) -> None:
             constant = float(payload.get("constant") or 0.0)
             if constant:
                 out = out + constant
+        elif kind == "boolean":
+            # Any non-zero value is true; NaN / missing counts as false.
+            truth = []
+            for source in sources:
+                array = np.asarray(source, dtype="float64")
+                truth.append(np.isfinite(array) & (array != 0.0))
+            op = payload.get("op", "and")
+            if op == "not":
+                out = np.logical_not(truth[0])
+            elif op == "and":
+                out = np.logical_and.reduce(truth)
+            elif op == "or":
+                out = np.logical_or.reduce(truth)
+            elif op == "xor":
+                out = np.logical_xor(truth[0], truth[1])
+            elif op == "nand":
+                out = np.logical_not(np.logical_and.reduce(truth))
+            else:  # nor
+                out = np.logical_not(np.logical_or.reduce(truth))
+            out = out.astype("float64")
         else:  # contrast
             raw = np.asarray(sources[0], dtype="float64")
             low = float(payload["domain_min"])

@@ -24,9 +24,106 @@ FIGURE_PALETTES = [
     "viridis", "plasma", "magma", "inferno", "cividis",
     "turbo", "jet", "coolwarm", "gray",
 ]
+# A discrete "random looking" palette for mask / label values.  The colour of
+# a value depends only on the value itself (round(value) mod count), never on
+# the displayed minimum/maximum, so the same mask id always keeps its colour.
+LABEL_PALETTE = "Random labels"
+LABEL_COLOR_COUNT = 24
 _COLORMAP_ALIASES = {"grayscale": "gray"}
 _GRADIENT_CACHE = {}
 _COLORMAP_GROUPS_CACHE = None
+_LABEL_COLORS_CACHE = None
+
+
+def _is_label_palette(name) -> bool:
+    """Whether `name` selects the discrete mask/label palette."""
+    return isinstance(name, str) and name == LABEL_PALETTE
+
+
+def _label_palette_colors() -> list:
+    """24 high-contrast RGB colours, ordered so neighbours differ strongly.
+
+    Built once from the Tab20 family with a farthest-first ordering: every
+    new colour is as far as possible from all colours already chosen, so
+    consecutive mask ids never get similar colours.  Near-white entries are
+    skipped because they disappear on the white plot canvas.
+    """
+    global _LABEL_COLORS_CACHE
+    if _LABEL_COLORS_CACHE is not None:
+        return list(_LABEL_COLORS_CACHE)
+    candidates = []
+    for name in ("tab20", "tab20b", "tab20c"):
+        try:
+            lut = pg.colormap.get(name, source="matplotlib").getLookupTable(
+                0.0, 1.0, 20
+            )
+        except Exception:  # noqa: BLE001 - fall back to the other maps
+            continue
+        for row in lut:
+            rgb = tuple(int(c) for c in row[:3])
+            luminance = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+            if luminance > 200:
+                continue
+            if rgb not in candidates:
+                candidates.append(rgb)
+    if not candidates:
+        candidates = [(31, 119, 180), (214, 39, 40)]
+    palette = [candidates[0]]
+    remaining = list(candidates[1:])
+
+    def distance(first, second) -> float:
+        dr = first[0] - second[0]
+        dg = first[1] - second[1]
+        db = first[2] - second[2]
+        return 2.0 * dr * dr + 4.0 * dg * dg + 3.0 * db * db
+
+    while remaining and len(palette) < LABEL_COLOR_COUNT:
+        best_index = 0
+        best_score = -1.0
+        for index, rgb in enumerate(remaining):
+            score = min(distance(rgb, other) for other in palette)
+            if score > best_score:
+                best_score = score
+                best_index = index
+        palette.append(remaining.pop(best_index))
+    _LABEL_COLORS_CACHE = list(palette)
+    return list(palette)
+
+
+def _label_indices(values):
+    """``(colour indices, finite mask)`` for label data.
+
+    Indices are ``round(value) mod count``: independent of the data range and
+    stable across files and sessions.
+    """
+    import numpy as np
+
+    array = np.asarray(values, dtype="float64")
+    finite = np.isfinite(array)
+    codes = np.rint(np.where(finite, array, 0.0)).astype("int64")
+    count = max(1, len(_label_palette_colors()))
+    return np.remainder(codes, count), finite
+
+
+def _label_transparent_mask(values, transparent):
+    """Boolean mask of the label the user asked to render as transparent.
+
+    ``None`` means no transparent label (every value keeps its colour).
+    Comparison uses the same rounded value as the colour index.
+    """
+    import numpy as np
+
+    array = np.asarray(values, dtype="float64")
+    empty = np.zeros(np.shape(array), dtype=bool)
+    if transparent is None:
+        return empty
+    try:
+        target = float(round(float(transparent)))
+    except (TypeError, ValueError):
+        return empty
+    finite = np.isfinite(array)
+    codes = np.rint(np.where(finite, array, 0.0))
+    return finite & (codes == target)
 
 def _custom_colormaps() -> list:
     """User-defined colormaps (only the well-formed ones)."""
@@ -87,14 +184,17 @@ def _colormap_groups() -> list:
         except Exception:
             cet = []
         _COLORMAP_GROUPS_CACHE = [
+            ("Labels", [LABEL_PALETTE]),
             ("Standard", list(FIGURE_PALETTES)),
             ("Custom", []),
             ("Matplotlib", mpl),
             ("ColorCET", cet),
         ]
-    groups = [(title, list(names)) for title, names in _COLORMAP_GROUPS_CACHE]
-    groups[1] = ("Custom", [m["name"] for m in _custom_colormaps()])
-    return groups
+    custom = [m["name"] for m in _custom_colormaps()]
+    return [
+        (title, custom if title == "Custom" else list(names))
+        for title, names in _COLORMAP_GROUPS_CACHE
+    ]
 
 
 def _gradient_pixmap(lut, width: int, height: int):
@@ -120,6 +220,19 @@ def _colormap_gradient_pixmap(name: str, width: int = 110, height: int = 14):
     cached = _GRADIENT_CACHE.get(key)
     if cached is not None:
         return cached
+    if _is_label_palette(name):
+        colors = _label_palette_colors()
+        pixmap = QPixmap(width, height)
+        pixmap.fill(QColor("#d8dee6"))
+        painter = QPainter(pixmap)
+        step = width / max(1, len(colors))
+        for index, rgb in enumerate(colors):
+            x0 = int(round(index * step))
+            x1 = int(round((index + 1) * step))
+            painter.fillRect(x0, 0, max(1, x1 - x0), height, QColor(*rgb))
+        painter.end()
+        _GRADIENT_CACHE[key] = pixmap
+        return pixmap
     try:
         lut = _figure_colormap(name).getLookupTable(0.0, 1.0, max(2, width))
     except Exception:
@@ -139,8 +252,8 @@ def _colormap_name_taken(name: str) -> bool:
 
 
 def _palette_names() -> list:
-    """Standard colormaps followed by the user's custom ones."""
-    names = list(FIGURE_PALETTES)
+    """The label palette, the standard colormaps, then the user's customs."""
+    names = [LABEL_PALETTE] + list(FIGURE_PALETTES)
     for entry in _custom_colormaps():
         if entry["name"] not in names:
             names.append(entry["name"])
@@ -152,6 +265,15 @@ def _figure_colormap(name: str):
     import pyqtgraph as pg
     if not isinstance(name, str) or not name:
         name = "viridis"
+    if _is_label_palette(name):
+        colors = _label_palette_colors()
+        positions = [index / 255.0 for index in range(256)]
+        entries = [colors[index % len(colors)] for index in range(256)]
+        cmap = pg.ColorMap(positions, entries)
+        # Renderers that colour discrete labels read this list and index by
+        # value instead of going through the 0..1 lookup.
+        cmap.label_colors = list(colors)
+        return cmap
     name = _COLORMAP_ALIASES.get(name, name)
     for entry in _custom_colormaps():
         if entry.get("name") == name:

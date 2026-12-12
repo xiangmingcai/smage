@@ -927,5 +927,218 @@ def page_dependencies() -> None:
         _close(window)
 
 
+@harness.case("calc.boolean_core", "L3", "calculation", tags=("fast",))
+def boolean_core() -> None:
+    """Truth tables, non-zero = true, NaN = false, and arity rules."""
+
+    def row(rid, op, sources):
+        return {
+            "id": rid, "type": "boolean", "files": ["f"],
+            "output": rid, "visible": True, "op": op,
+            "terms": [
+                {"source": {"column": name}} for name in sources
+            ],
+        }
+
+    rows = [
+        row("and", "and", ["x", "y"]),
+        row("or", "or", ["x", "y"]),
+        row("not", "not", ["x"]),
+        row("xor", "xor", ["x", "y"]),
+        row("nand", "nand", ["x", "y"]),
+        row("nor", "nor", ["x", "y"]),
+    ]
+    stage = _calculation_stage({"rows": rows})
+    harness.check(stage is not None)
+    x = np.array([0.0, 1.0, 0.3, -2.0, np.nan, 1.0])
+    y = np.array([0.0, 0.0, 1.0, 1.0, 1.0, np.nan])
+    values = {"x": x, "y": y}
+    _apply_calculation(stage, values, "f")
+    harness.eq(values["and"].tolist(), [0, 0, 1, 1, 0, 0])
+    harness.eq(values["or"].tolist(), [0, 1, 1, 1, 1, 1])
+    harness.eq(values["not"].tolist(), [1, 0, 0, 0, 1, 0])
+    harness.eq(values["xor"].tolist(), [0, 1, 0, 0, 1, 1])
+    harness.eq(values["nand"].tolist(), [1, 1, 0, 0, 1, 1])
+    harness.eq(values["nor"].tolist(), [1, 0, 0, 0, 0, 0])
+    harness.eq(
+        _calculation_dependencies(stage, {"xor"}), {"x", "y"}
+    )
+
+    # Wrong input counts are rejected before they reach the pipeline.
+    harness.check(
+        _calculation_stage({"rows": [row("bad", "not", ["x", "y"])]})
+        is None
+    )
+    harness.check(
+        _calculation_stage({"rows": [row("bad", "xor", ["x"])]}) is None
+    )
+    harness.check(
+        _calculation_stage({"rows": [row("bad", "and", ["x"])]}) is None
+    )
+
+    # The operation is part of the stage identity (caches must refresh).
+    first = _calculation_stage({"rows": [row("a", "and", ["x", "y"])]})
+    second = _calculation_stage({"rows": [row("a", "or", ["x", "y"])]})
+    harness.check(first["signature"] != second["signature"])
+
+
+@harness.case("calc.boolean_pipeline", "L3", "calculation", tags=("fast",))
+def boolean_pipeline() -> None:
+    """Boolean rows feed downstream modules and can consume earlier rows."""
+    import pandas as pd
+
+    project, parquet = _project_with_calculation("calc_boolean_pipeline", [])
+    frame = pd.read_parquet(parquet)
+    a = np.zeros(len(frame), dtype="float64")
+    b = np.zeros(len(frame), dtype="float64")
+    a[:8] = [0, 1, 0, 1, np.nan, 1, 0, 1]
+    b[:8] = [0, 0, 1, 1, 1, np.nan, 0, 1]
+    frame["flag_a"] = a
+    frame["flag_b"] = b
+    frame.to_parquet(parquet, index=False)
+    columns = project.load_columns()
+    columns["case.parquet"] = list(frame.columns)
+    project.save_columns(columns)
+
+    task = project.workflow["tasks"][0]["children"][0]
+    figure = harness.task_def("figure", task_id="fig-1", name="Figure")
+    task.setdefault("children", []).append(figure)
+    task["params"] = {
+        "files": [parquet],
+        "rows": [
+            {
+                "id": "r1", "type": "boolean", "files": [parquet],
+                "output": "both", "visible": True, "op": "and",
+                "terms": [
+                    {"source": {"column": "flag_a"}},
+                    {"source": {"column": "flag_b"}},
+                ],
+            },
+            {
+                "id": "r2", "type": "boolean", "files": [parquet],
+                "output": "neither", "visible": True, "op": "nor",
+                "terms": [
+                    {"source": {"row": "r1"}},
+                    {"source": {"column": "flag_b"}},
+                ],
+            },
+        ],
+    }
+    project.save()
+
+    window = _open(project)
+    try:
+        ctx = window._ctx
+        values = ctx._column_data("fig-1", parquet, ["both", "neither"])
+        truth_a = np.isfinite(a) & (a != 0)
+        truth_b = np.isfinite(b) & (b != 0)
+        harness.check(
+            np.allclose(values["both"], (truth_a & truth_b).astype(float)),
+            "AND output",
+        )
+        expected = (~((truth_a & truth_b) | truth_b)).astype(float)
+        harness.check(
+            np.allclose(values["neither"], expected),
+            "NOR with an earlier Boolean row as input",
+        )
+    finally:
+        _close(window)
+
+
+@harness.case("calc.page.boolean", "L4", "calculation", tags=("fast",))
+def page_boolean_editor() -> None:
+    """The Boolean editor switches operations and keeps its inputs."""
+    import pandas as pd
+    from PySide6.QtWidgets import QComboBox, QPushButton
+
+    project, parquet = _project_with_calculation("calc_boolean_ui", [])
+    frame = pd.read_parquet(parquet)
+    frame["flag_a"] = (np.arange(len(frame)) % 2).astype("float64")
+    frame["flag_b"] = (np.arange(len(frame)) % 3 == 0).astype("float64")
+    frame.to_parquet(parquet, index=False)
+    columns = project.load_columns()
+    columns["case.parquet"] = list(frame.columns)
+    project.save_columns(columns)
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["files"] = [parquet]
+    task["params"]["rows"] = []
+    project.save()
+
+    window = _open(project)
+    try:
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        ctx = window._ctx
+        _calc_page._calc_add_row(ctx, page)
+        harness.pump(200)
+        row = page._calc_rows[0]
+        widget = page._calc_row_widgets[row["id"]]
+        combo = widget._calc_type_combo
+        combo.setCurrentIndex(combo.findData("boolean"))
+        harness.pump(250)
+        harness.eq(row["type"], "boolean")
+        harness.eq(row.get("op"), "and")
+        harness.eq(len(row.get("terms") or []), 2)
+
+        editor = page._calc_row_widgets[row["id"]]._calc_editor
+        op_combo = editor._calc_op
+        harness.eq(op_combo.count(), 6)
+        harness.eq(len(editor.findChildren(QComboBox)), 3)
+
+        def pick(source_combo, value) -> bool:
+            for index in range(source_combo.count()):
+                if source_combo.itemData(index) == value:
+                    source_combo.setCurrentIndex(index)
+                    return True
+            return False
+
+        sources = [
+            item for item in editor.findChildren(QComboBox)
+            if item is not op_combo
+        ]
+        harness.check(pick(sources[0], ("column", "flag_a")))
+        harness.check(pick(sources[1], ("column", "flag_b")))
+        harness.pump(200)
+        harness.eq(_calc_page._calc_row_errors(ctx, page), {})
+
+        # NOT keeps a single input and hides Add/Delete.
+        op_combo.setCurrentIndex(op_combo.findData("not"))
+        harness.pump(250)
+        editor = page._calc_row_widgets[row["id"]]._calc_editor
+        op_combo = editor._calc_op
+        harness.eq(len(row.get("terms") or []), 1)
+        sources = [
+            item for item in editor.findChildren(QComboBox)
+            if item is not op_combo
+        ]
+        harness.eq(len(sources), 1)
+        harness.check(not any(
+            button.text() in ("Add channel", "Delete")
+            for button in editor.findChildren(QPushButton)
+        ))
+        harness.eq(row["terms"][0].get("source"), {"column": "flag_a"})
+
+        # XOR needs exactly two inputs; the second one is blank again.
+        op_combo.setCurrentIndex(op_combo.findData("xor"))
+        harness.pump(250)
+        harness.eq(len(row.get("terms") or []), 2)
+        editor = page._calc_row_widgets[row["id"]]._calc_editor
+        sources = [
+            item for item in editor.findChildren(QComboBox)
+            if item is not editor._calc_op
+        ]
+        harness.check(pick(sources[1], ("column", "flag_b")))
+        harness.pump(200)
+        harness.eq(_calc_page._calc_row_errors(ctx, page), {})
+
+        _calc_page._calc_save_now(ctx, page)
+        saved = window.project.workflow["tasks"][0]["children"][0]
+        harness.eq(saved["params"]["rows"][0]["op"], "xor")
+        harness.eq(len(saved["params"]["rows"][0]["terms"]), 2)
+    finally:
+        _close(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())

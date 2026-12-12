@@ -18,7 +18,7 @@ histogram and image plots, several per module.
 | Color parameter / palette / point size | Appearance of the points. |
 | Bins / display mode | Histogram binning and how bars are drawn. |
 | Size (px) / resolution | Output size and DPI of the exported image. |
-| Layers (image) | One layer per channel, with its own color, min/max and order. |
+| Layers (image) | One layer per channel, with its own color **or palette**, transparent label value, **alpha (0–1)**, min/max and order. |
 | Display toggles | Axes, axis names, tick indices and sample name. |
 
 For **From scale**, a Scale module counts only when it sets both Min and Max
@@ -41,6 +41,40 @@ and displayed Min/Max are unchanged; the margin is applied to the view only.
 Histogram count axes follow the same rule, so their bottom edge is slightly
 below zero. Image plots keep their exact pixel extent.
 
+## Random labels palette
+
+`Random labels` colours points and image pixels by the **value itself**
+instead of a value range: a value *v* gets colour number `v mod 24` from a
+fixed 24-colour table. Neighbouring mask/label ids therefore always get
+clearly different colours, and the same id keeps its colour in every file,
+plot and session. It is meant for mask / label channels with a large integer
+range; after 24 labels the colours repeat.
+
+- **Transparent value** (shown when Random labels is selected): one value that
+  is drawn invisible. Leave it empty to colour every value. The comparison uses
+  the rounded value, so `0` hides label 0 and `3.4` is treated as `3`.
+- A display [Scale](scale.md) transform is ignored for the colour in this
+  mode — otherwise log10/arcsinh would destroy the integer identity.
+- Image layers: the Channels table gains a **Palette** column (Solid or any
+  colormap) and a **Transp** column that appears when at least one layer uses
+  Random labels. Min/Max do not apply to Random labels. With a continuous
+  palette, the normalised value also acts as opacity; palette layers are
+  composited over the layers below them.
+- Multi-selection: the combined Channels table has the same two columns; a
+  value is applied to every selected image that contains the channel.
+
+## Image channel table
+
+Each row is one channel layer. **Alpha** (0–1, default 1) scales that layer's
+contribution: solid layers become dimmer, palette layers become more
+transparent, and 0 hides the layer without removing it. A layer's Alpha
+multiplies the palette opacity (and the label transparency), so `Alpha 0.5`
+with `Transp 0` still hides label 0 completely.
+
+Every column can be **dragged to a new width**; the widths are kept while the
+module stays open, and a horizontal scrollbar appears when the table is wider
+than the settings panel.
+
 ## Multiple plots
 
 A Figure module can hold several plots; each has its own settings and its own
@@ -49,8 +83,8 @@ individually.
 
 When several plots are selected, the settings panel edits them together and
 shows a value only where all selected plots agree. For image plots the
-**Channels** table lists the union of their layers: Show, Parameter, Color,
-Min, Max and Name, plus **Add channels…**, **Remove**, **Auto set**,
+**Channels** table lists the union of their layers: Show, Parameter, Palette,
+Transp, Color, Min, Max, Name and Alpha, plus **Add channels…**, **Remove**, **Auto set**,
 **Reset** and **Show legend**. Editing a row applies it to every selected
 image that contains that channel; images without the channel are skipped and
 the row tooltip reports how many are missing. A **Preview file** selector

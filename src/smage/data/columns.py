@@ -174,6 +174,9 @@ def _columns_for(ctx, parquet_path, task_id=None) -> list:
         for name in ctx._feature_up_applied_columns(task_id, parquet_path):
             if name not in columns:
                 columns.append(name)
+        for name in ctx._append_applied_columns(task_id, parquet_path):
+            if name not in columns:
+                columns.append(name)
         for name in ctx._dimred_applied_columns(task_id, parquet_path):
             if name not in columns:
                 columns.append(name)
@@ -451,6 +454,14 @@ def _column_data(ctx, task_id, parquet_path, names, extra_stages=None,
         ).items():
             if name in needed and name not in values:
                 arr = ctx._feature_up_column_values(parquet_path, rec, name)
+                if arr is not None:
+                    values[name] = arr
+        # Columns appended from external CSV files by upstream Append modules.
+        for name, rec in ctx._append_applied_columns(
+            task_id, parquet_path
+        ).items():
+            if name in needed and name not in values:
+                arr = ctx._append_column_values(parquet_path, rec, name)
                 if arr is not None:
                     values[name] = arr
         # Dimension Reduction columns from upstream Dimension Reduction modules.

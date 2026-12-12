@@ -4,6 +4,45 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.10.1] — 2026-12-12
+
+### Added
+
+- **Calculation** gains a **Boolean** row type: AND, OR, NOT, XOR, NAND and
+  NOR over 0/1 channels (non-zero counts as true, missing values as false).
+  NOT takes one input, XOR exactly two, the others two or more; the output is
+  a new 0/1 channel that downstream modules can use.
+- Figure image channels: a per-channel **Alpha** column (0–1, default 1) sets
+  each layer's opacity, and the Channels table columns can be dragged to a new
+  width (the widths are kept while the module is open).
+- **Random labels** palette for mask / label channels: colours are taken from
+  a fixed 24-colour table by `value mod 24`, so neighbouring mask ids always
+  get different colours and the same id keeps its colour across files and
+  sessions. A **Transparent value** field hides one chosen value. Available in
+  scatter plots (Figure, Region (table)), image layers (per-layer Palette and
+  Transp columns) and Heatmap (discrete colour bar).
+- **Append** module: add columns from an external CSV file to the internal
+  table files, matched on a key column present on both sides. The left panel
+  selects the internal files, the external CSVs and the two keys; the match
+  table pairs files by name and shows the key overlap, and the right panel
+  picks the columns to append and their new names. Running it writes one
+  companion parquet per ticked file and exposes the new columns to every
+  downstream module (Figure, Gating, Aggregation, Export, …). Files left
+  unticked keep their earlier columns; a changed CSV, key or column list marks
+  an output as out of date.
+
+### Changed
+
+- **Subsample** no longer reads file sizes and in-gate counts automatically
+  when the page opens or a filter is picked. The Sampling table has a tick
+  column and **Estimate / Pause / Continue / Cancel** buttons, so a large
+  batch is only read when asked. Evaluated counts are saved with the module
+  and reused when it is reopened until their inputs (gates, upstream modules,
+  the file itself) change. The tick boxes control this preview only — every
+  selected file is still sampled.
+- **Append**: changing an **External Column** now updates the row's
+  **New Column Name** to match the chosen column.
+
 ## [0.9.8] — 2026-12-08
 
 ### Fixed

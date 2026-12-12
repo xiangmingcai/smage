@@ -1027,38 +1027,13 @@ def _fup_duplicate_names(ctx, page) -> set:
 
 
 def _fup_display_core(ctx, path, task_id) -> str:
-    """Display name without a real file extension (``.tif``, ``.fcs``).
-
-    ``Path.stem`` is not usable here: ``raw.ome_Mask`` would lose
-    ``.ome_Mask`` (it looks like a suffix but is part of the sample name).
-    Only strip a short alphanumeric extension.
-    """
-    name = _data_naming._comp_file_name(ctx, path, task_id)
-    suffix = Path(name).suffix
-    if suffix and 1 < len(suffix) <= 6 and suffix[1:].isalnum():
-        return name[: -len(suffix)]
-    return name
+    """Display name without a real file extension (see naming._display_core)."""
+    return _data_naming._display_core(ctx, path, task_id)
 
 
 def _fup_name_match(from_core: str, to_core: str) -> int:
-    """Length of the shared name when one extends the other, else 0.
-
-    The names pair at a separator boundary: ``cells`` pairs with
-    ``cells_Mask`` (a feature table built from the image) and with
-    ``cells.ome.tiff`` once its extension is dropped, but ``cells`` does not
-    pair with an unrelated ``cells2``.
-    """
-    if not from_core or not to_core:
-        return 0
-    short, long = (
-        (from_core, to_core) if len(from_core) <= len(to_core)
-        else (to_core, from_core)
-    )
-    if not long.startswith(short):
-        return 0
-    if len(short) == len(long):
-        return len(short)
-    return len(short) if long[len(short)] in "_-. " else 0
+    """Length of the shared name when one extends the other, else 0."""
+    return _data_naming._name_match_score(from_core, to_core)
 
 
 def _fup_pair_for(ctx, task_id, from_path, to_files):

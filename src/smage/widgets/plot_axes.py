@@ -391,14 +391,23 @@ def _figure_image_layers(plot_dict: dict) -> list:
             if not layer or not layer.get("parameter"):
                 continue
             param = layer.get("parameter")
-            out.append({
+            item = {
                 "parameter": param,
                 "color": tuple(layer.get("color", (255, 255, 255))),
                 "name": str(layer.get("name") or param),
                 "visible": bool(layer.get("visible", True)),
                 "min": layer.get("min"),
                 "max": layer.get("max"),
-            })
+            }
+            # Optional palette colouring (the layer uses a colormap instead
+            # of a solid colour) and the label value drawn transparent.
+            if layer.get("palette"):
+                item["palette"] = layer["palette"]
+            if layer.get("label_transparent") is not None:
+                item["label_transparent"] = layer["label_transparent"]
+            if layer.get("alpha") is not None:
+                item["alpha"] = layer["alpha"]
+            out.append(item)
         return out
     param = plot_dict.get("color_param")
     if not param:

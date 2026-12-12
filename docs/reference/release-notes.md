@@ -3,6 +3,26 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.10.1 — 2026-12-12
+
+- New **Append** module: adds columns from an external CSV file to the
+  internal table files, matched on a key column, and exposes them to every
+  downstream module.
+- **Calculation** gains a **Boolean** row type (AND, OR, NOT, XOR, NAND,
+  NOR) over 0/1 channels; non-zero counts as true and missing values as
+  false.
+- **Random labels** palette for mask and label channels, with a **Transparent
+  value** field, in Figure scatter plots, Region (table), image layers and
+  Heatmap. Figure image channels also gain an **Alpha** column and draggable
+  column widths.
+- **Subsample** no longer reads file sizes and gate counts automatically.
+  An **Estimate** pass fills the Sampling table (Pause / Continue / Cancel),
+  every selected file is still sampled, and evaluated counts are saved with
+  the module and reused on reopen.
+- **Append** row names follow the chosen external column.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.9.8 — 2026-12-08
 
 - Copied branches no longer keep using the **source Gating module's** gates.

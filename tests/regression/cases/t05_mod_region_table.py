@@ -1397,8 +1397,12 @@ def plot_types_and_overlay() -> None:
         harness.check(not fixed.isChecked(), "points use the default size")
 
         # Palette and point size are kept in the preview and the params.
-        palette_name = page._region_palette_combo.itemData(1)
-        page._region_palette_combo.setCurrentIndex(1)
+        # Pick a palette different from the current one so the change signal
+        # actually fires (Random labels is now the first entry).
+        current_palette = page._region_palette_combo.currentIndex()
+        palette_index = 1 if current_palette != 1 else 2
+        palette_name = page._region_palette_combo.itemData(palette_index)
+        page._region_palette_combo.setCurrentIndex(palette_index)
         harness.pump(150)
         harness.eq(page._region_preview["palette"], palette_name)
         harness.eq(page._region_params["preview_palette"], palette_name)
@@ -2317,6 +2321,50 @@ def preview_refs_prefer_the_nearest_gating() -> None:
         harness.eq(
             preview["layers"][0]["gate_id"], "new",
             "the layer is re-bound to the refined gate",
+        )
+    finally:
+        harness.close_window(window)
+
+
+@harness.case(
+    "mod.region_table.label_palette", "L4", "region_table", tags=("fast",)
+)
+def label_palette_preview() -> None:
+    """The preview colours points by value and hides the transparent value."""
+    from smage.widgets import colormap as _widgets_colormap
+
+    window, _project, page, ctx, _first, _second, rt = _plot_case(
+        "region_table_label_palette"
+    )
+    try:
+        page._region_preview["channel"] = "x"
+        page._region_preview["palette"] = _widgets_colormap.LABEL_PALETTE
+        page._region_preview["label_transparent"] = 0
+        rt._region_sync_preview_params(ctx, page)
+        rt._region_render_image(ctx, page)
+        harness.wait_for(
+            lambda: getattr(page, "_region_scatter_item", None) is not None,
+            timeout=20,
+            message="the label scatter",
+        )
+        item = page._region_scatter_item
+        xs = np.asarray(item.data["x"])
+        brushes = list(item.data["brush"])
+        colors = _widgets_colormap._label_palette_colors()
+        step = max(1, len(xs) // 40)
+        for position in range(0, len(xs), step):
+            value = int(round(float(xs[position])))
+            red, green, blue, alpha = brushes[position].color().getRgb()
+            if value == 0:
+                harness.eq(alpha, 0, f"x=0 is transparent at {position}")
+            else:
+                harness.eq(
+                    (red, green, blue),
+                    tuple(colors[value % len(colors)]),
+                    f"x={value} at {position}",
+                )
+        harness.eq(
+            page._region_params.get("preview_label_transparent"), 0.0
         )
     finally:
         harness.close_window(window)
