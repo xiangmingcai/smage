@@ -2,20 +2,10 @@
 
 ## Highlights
 
-- New **Append** module: add columns from an external CSV file to the
-  internal table files, matched on a key column. The new columns are exposed
-  to every downstream module; files left unticked keep their earlier columns.
-- **Calculation** gains a **Boolean** row type (AND, OR, NOT, XOR, NAND,
-  NOR) over 0/1 channels; non-zero counts as true and missing values as
-  false.
-- **Random labels** palette for mask and label channels, with a **Transparent
-  value** field, in Figure scatter plots, Region (table), image layers and
-  Heatmap. Figure image channels also gain an **Alpha** column and draggable
-  column widths.
-- **Subsample** no longer reads file sizes and gate counts automatically:
-  an **Estimate** pass fills the Sampling table (with Pause / Continue /
-  Cancel), every selected file is still sampled, and evaluated counts are
-  saved with the module and reused on reopen.
+- **Calculation** gains a **Compare** row type: compare one channel against a
+  value with `<`, `≤`, `=`, `≥` or `>` and get a 0/1 channel. Missing values
+  count as 0, `=` is exact, and the result can feed a Boolean row or any
+  downstream module.
 
 ## Downloads
 

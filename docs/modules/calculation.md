@@ -19,7 +19,7 @@ did not choose.
 
 | Column | Meaning |
 |---|---|
-| Type | Clip, Scale, Add, Boolean or Contrast. |
+| Type | Clip, Scale, Add, Boolean, Compare or Contrast. |
 | Files | The files this row applies to. Defaults to every file selected on the left; a subset is allowed. |
 | Parameters | Channel inputs and the settings of the chosen type. |
 | New channel | The name of the produced channel. Names are filled automatically as `channel_1`, `channel_2`, … and must not collide with an existing column or another row. |
@@ -81,6 +81,25 @@ Typical uses: combine 0/1 columns from [Gate2Col](gate2col.md) or
 keep exactly one of two regions with XOR, or select double-negative cells with
 NOR. Inputs may be file columns or channels produced by rows above. NOT and
 XOR show exactly the inputs they use; AND/OR/NAND/NOR accept more.
+
+### Compare
+
+Tests one channel against a value and produces a 0/1 channel: `1` where the
+comparison holds, `0` elsewhere. Choose the channel, the operation and the
+value:
+
+| Operation | Result |
+|---|---|
+| `<` | 1 where the channel is below the value |
+| `≤` | 1 where the channel is at most the value |
+| `=` | 1 where the channel equals the value exactly |
+| `≥` | 1 where the channel is at least the value |
+| `>` | 1 where the channel is above the value |
+
+Missing values (NaN) fail every comparison and produce `0`. The equality test
+is exact — there is no tolerance, so `=` suits discrete values such as mask
+ids and label codes; for measurements use a range (`≥` / `<`). The output can
+feed a [Boolean](#boolean) row or any downstream module.
 
 ### Contrast
 

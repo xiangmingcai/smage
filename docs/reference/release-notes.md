@@ -3,6 +3,15 @@
 The authoritative changelog lives in
 [CHANGELOG.md](https://github.com/xiangmingcai/smage/blob/main/CHANGELOG.md).
 
+## 0.10.2 — 2026-12-12
+
+- **Calculation** gains a **Compare** row type: an exact numeric comparison
+  (`<`, `≤`, `=`, `≥`, `>`) of one channel against a value, producing a 0/1
+  channel. Missing values count as 0, and the result can feed a Boolean row
+  or any downstream module.
+
+See CHANGELOG.md for the complete list.
+
 ## 0.10.1 — 2026-12-12
 
 - New **Append** module: adds columns from an external CSV file to the

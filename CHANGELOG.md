@@ -4,6 +4,14 @@ All notable changes to Smage are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.10.2] — 2026-12-12
+
+### Added
+
+- **Calculation** gains a **Compare** row type: an exact numeric comparison
+  (`<`, `≤`, `=`, `≥`, `>`) of one channel against a value, producing a 0/1
+  channel. Missing values count as 0; `=` uses exact equality.
+
 ## [0.10.1] — 2026-12-12
 
 ### Added

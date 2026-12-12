@@ -6,7 +6,7 @@ into a common tabular representation and lets you compose analysis pipelines
 from interactive modules — gating, compensation, unmixing, segmentation,
 feature aggregation, clustering, dimensionality reduction and export.
 
-> **Status:** early development. The current release is `0.10.1`; modules and
+> **Status:** early development. The current release is `0.10.2`; modules and
 > file formats may still change between releases.
 
 > **Intended use:** research software, not a medical device. Not for clinical
@@ -17,18 +17,12 @@ feature aggregation, clustering, dimensionality reduction and export.
 📦 **Releases:** <https://github.com/xiangmingcai/smage/releases><br>
 🐛 **Issues:** <https://github.com/xiangmingcai/smage/issues>
 
-## What's new in 0.10.1
+## What's new in 0.10.2
 
-- **Append** module: add columns from an external CSV to the internal table
-  files, matched on a key column, and expose them to every downstream module.
-- **Calculation** gains **Boolean** rows (AND, OR, NOT, XOR, NAND, NOR).
-- **Random labels** palette for mask and label channels, with a per-plot or
-  per-layer **Transparent value**; Figure image channels also gain an **Alpha**
-  column and draggable column widths.
-- **Subsample** no longer reads file sizes and gate counts automatically: an
-  **Estimate** pass fills the Sampling table (with Pause / Continue / Cancel),
-  and the evaluated counts are saved with the module and reused on reopen.
-- **Append** column names follow the chosen external column.
+- **Calculation** gains a **Compare** row type: compare one channel against a
+  value with `<`, `≤`, `=`, `≥` or `>` and get a 0/1 channel. Missing values
+  count as 0, `=` is exact, and the result can feed a Boolean row or any
+  downstream module.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -72,7 +66,7 @@ Optional analysis methods run in a separate Python environment created from
 | PARC | Cluster | 0.40 | [ShobiStassen/PARC](https://github.com/ShobiStassen/PARC) |
 
 The Extension Manager installs the current pip release; the versions above
-were current when Smage 0.10.1 was released. Use a **Python 3.11** environment
+were current when Smage 0.10.2 was released. Use a **Python 3.11** environment
 for these extensions, matching the Python version Smage is built with. Each
 environment may need extra packages (for example PyTorch for Cellpose or
 TensorFlow for StarDist) — see the extension's repository for its

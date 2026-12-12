@@ -15,10 +15,13 @@ import hashlib
 import json
 import math
 
-CALC_TYPES = ("clip", "scale", "add", "contrast", "boolean")
+CALC_TYPES = ("clip", "scale", "add", "contrast", "boolean", "compare")
 SCALE_METHODS = ("log10", "arcsinh")
 # Boolean rows treat any non-zero value as true; NaN counts as false.
 BOOLEAN_OPS = ("and", "or", "not", "xor", "nand", "nor")
+# Compare rows output 1 where the channel satisfies the comparison, else 0;
+# NaN fails every comparison and therefore also yields 0.
+COMPARE_OPS = ("lt", "le", "eq", "ge", "gt")
 _CONTRAST_LUT_SIZE = 4096
 
 
@@ -192,6 +195,17 @@ def _calculation_stage(params, path_key=None) -> dict | None:
                 if not math.isfinite(cofactor) or cofactor <= 0.0:
                     cofactor = 5.0
                 payload = {"method": method, "cofactor": cofactor}
+            elif kind == "compare":
+                op = str(raw.get("op") or "gt").lower()
+                if op not in COMPARE_OPS:
+                    op = "gt"
+                try:
+                    value = float(raw.get("value") or 0.0)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(value):
+                    continue
+                payload = {"op": op, "value": value}
             else:  # contrast
                 domain = raw.get("domain") or {}
                 try:
@@ -243,7 +257,17 @@ def _calculation_stage(params, path_key=None) -> dict | None:
             row["payload"].get("domain_min"),
             row["payload"].get("domain_max"),
             row["payload"].get("anchors"),
-            row["payload"].get("op"),
+            # Compare rows carry their threshold with the operation; every
+            # other type keeps the plain op value, so existing stage
+            # signatures do not change.
+            (
+                {
+                    "op": row["payload"].get("op"),
+                    "value": round(float(row["payload"]["value"]), 9),
+                }
+                if row["payload"].get("value") is not None
+                else row["payload"].get("op")
+            ),
         ]
         for row in rows
     ]
@@ -344,6 +368,22 @@ def _apply_calculation(stage, values, parquet_path=None) -> None:
                 out = np.logical_not(np.logical_and.reduce(truth))
             else:  # nor
                 out = np.logical_not(np.logical_or.reduce(truth))
+            out = out.astype("float64")
+        elif kind == "compare":
+            # Exact comparison; NaN fails every test and yields 0.
+            array = np.asarray(sources[0], dtype="float64")
+            value = float(payload["value"])
+            op = payload.get("op", "gt")
+            if op == "lt":
+                out = array < value
+            elif op == "le":
+                out = array <= value
+            elif op == "eq":
+                out = array == value
+            elif op == "ge":
+                out = array >= value
+            else:  # gt
+                out = array > value
             out = out.astype("float64")
         else:  # contrast
             raw = np.asarray(sources[0], dtype="float64")

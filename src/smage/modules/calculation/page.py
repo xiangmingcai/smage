@@ -8,6 +8,7 @@ what downstream modules read until the module is saved.
 from __future__ import annotations
 
 import copy
+import math
 import queue
 import threading
 from pathlib import Path
@@ -56,6 +57,7 @@ _TYPE_LABELS = [
     ("Add", "add"),
     ("Contrast", "contrast"),
     ("Boolean", "boolean"),
+    ("Compare", "compare"),
 ]
 
 _BOOLEAN_OPS = [
@@ -67,6 +69,22 @@ _BOOLEAN_OPS = [
     ("NOR", "nor"),
 ]
 _BOOLEAN_LABELS = {value: label for label, value in _BOOLEAN_OPS}
+
+_COMPARE_OPS = [
+    ("<", "lt"),
+    ("≤", "le"),
+    ("=", "eq"),
+    ("≥", "ge"),
+    (">", "gt"),
+]
+_COMPARE_LABELS = {value: label for label, value in _COMPARE_OPS}
+_COMPARE_TIPS = {
+    "lt": "Less than: 1 where the channel is below the value",
+    "le": "Less than or equal: 1 where the channel is at most the value",
+    "eq": "Equal: 1 where the channel is exactly the value",
+    "ge": "Greater than or equal: 1 where the channel is at least the value",
+    "gt": "Greater than: 1 where the channel is above the value",
+}
 
 
 def _calc_boolean_fixed_arity(op):
@@ -320,6 +338,15 @@ def _calc_source_errors(ctx, page, index, row):
             cofactor = 0.0
         if cofactor <= 0:
             errors.append("Scale: the cofactor must be above zero.")
+    elif kind == "compare":
+        if str(row.get("op") or "") not in _COMPARE_LABELS:
+            errors.append("Compare: choose an operation.")
+        try:
+            value = float(row.get("value"))
+        except (TypeError, ValueError):
+            value = None
+        if value is None or not math.isfinite(value):
+            errors.append("Compare: enter a numeric value.")
     elif kind == "contrast":
         domain = row.get("domain") or {}
         low, high = domain.get("min"), domain.get("max")
@@ -1110,6 +1137,8 @@ def _calc_build_editor(ctx, page, row, index) -> QWidget:
         return _calc_add_editor(ctx, page, row, index)
     if kind == "boolean":
         return _calc_boolean_editor(ctx, page, row, index)
+    if kind == "compare":
+        return _calc_compare_editor(ctx, page, row, index)
     if kind == "contrast":
         return _calc_contrast_editor(ctx, page, row, index)
     return _calc_clip_editor(ctx, page, row, index)
@@ -1364,6 +1393,56 @@ def _calc_boolean_editor(ctx, page, row, index) -> QWidget:
     return host
 
 
+def _calc_compare_editor(ctx, page, row, index) -> QWidget:
+    """Channel [op] value → 0/1."""
+    host = QWidget()
+    h = QHBoxLayout(host)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(6)
+    h.addWidget(QLabel("Channel"))
+    combo = _calc_source_combo(
+        ctx, page, index, row.get("source"), not page._calc_locked
+    )
+    combo.currentIndexChanged.connect(
+        lambda _=0: _calc_source_changed(ctx, page, row, combo, index)
+    )
+    combo.setMinimumWidth(130)
+    h.addWidget(combo, 1)
+
+    op_combo = _NoWheelComboBox()
+    for label, value in _COMPARE_OPS:
+        op_combo.addItem(label, value)
+    op = str(row.get("op") or "gt")
+    op_combo.setCurrentIndex(max(0, op_combo.findData(op)))
+    op_combo.setFixedWidth(52)
+    op_combo.setEnabled(not page._calc_locked)
+    op_combo.setToolTip(
+        "\n".join(
+            f"{_COMPARE_LABELS[value]}: {_COMPARE_TIPS[value].split(': ', 1)[1]}"
+            for value in ("lt", "le", "eq", "ge", "gt")
+        )
+        + "\nOutputs 1 where the condition holds, 0 elsewhere; "
+        "missing values count as 0."
+    )
+    op_combo.currentIndexChanged.connect(
+        lambda _=0, c=op_combo: _calc_compare_op(ctx, page, row, c)
+    )
+    h.addWidget(op_combo)
+
+    value = _calc_spin(row.get("value"), 0.0)
+    value.setFixedWidth(100)
+    value.setEnabled(not page._calc_locked)
+    value.setToolTip("The value the channel is compared with")
+    value.valueChanged.connect(
+        lambda number: _calc_compare_value(ctx, page, row, number)
+    )
+    h.addWidget(value)
+    host._calc_source = combo
+    host._calc_op = op_combo
+    host._calc_value = value
+    return host
+
+
 def _calc_contrast_editor(ctx, page, row, index) -> QWidget:
     host = QWidget()
     v = QVBoxLayout(host)
@@ -1490,6 +1569,19 @@ def _calc_type_changed(ctx, page, row, combo) -> None:
     elif kind == "scale":
         row.setdefault("method", "log10")
         row.setdefault("cofactor", 5.0)
+    elif kind == "compare":
+        # A previous Boolean row also stored `op`; keep only comparisons.
+        op = str(row.get("op") or "gt")
+        if op not in _COMPARE_LABELS:
+            op = "gt"
+        row["op"] = op
+        try:
+            value = float(row.get("value") or 0.0)
+        except (TypeError, ValueError):
+            value = 0.0
+        if not math.isfinite(value):
+            value = 0.0
+        row["value"] = value
     elif kind == "contrast":
         # The previous domain belonged to whatever source the row had
         # before; recompute it for the current source.
@@ -1537,6 +1629,23 @@ def _calc_scale_cofactor(ctx, page, row, value) -> None:
     if page._calc_updating:
         return
     row["cofactor"] = float(value)
+    _calc_changed(ctx, page, row)
+
+
+def _calc_compare_op(ctx, page, row, combo) -> None:
+    if page._calc_updating:
+        return
+    op = combo.currentData() or "gt"
+    if op not in _COMPARE_LABELS:
+        op = "gt"
+    row["op"] = op
+    _calc_changed(ctx, page, row)
+
+
+def _calc_compare_value(ctx, page, row, value) -> None:
+    if page._calc_updating:
+        return
+    row["value"] = float(value)
     _calc_changed(ctx, page, row)
 
 

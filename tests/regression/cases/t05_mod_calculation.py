@@ -1140,5 +1140,210 @@ def page_boolean_editor() -> None:
         _close(window)
 
 
+@harness.case("calc.compare_core", "L3", "calculation", tags=("fast",))
+def compare_core() -> None:
+    """Every comparison, NaN handling and the stage signature."""
+
+    def row(rid, op, value, source="x"):
+        return {
+            "id": rid, "type": "compare", "files": ["f"],
+            "output": rid, "visible": True,
+            "source": {"column": source}, "op": op, "value": value,
+        }
+
+    rows = [
+        row("lt", "lt", 0.0),
+        row("le", "le", 0.0),
+        row("eq", "eq", 0.0),
+        row("ge", "ge", 0.0),
+        row("gt", "gt", 0.0),
+    ]
+    stage = _calculation_stage({"rows": rows})
+    harness.check(stage is not None)
+    x = np.array([-2.0, 0.0, 0.3, 1.0, np.nan])
+    values = {"x": x.copy()}
+    _apply_calculation(stage, values, "f")
+    harness.eq(values["lt"].tolist(), [1, 0, 0, 0, 0])
+    harness.eq(values["le"].tolist(), [1, 1, 0, 0, 0])
+    harness.eq(values["eq"].tolist(), [0, 1, 0, 0, 0])
+    harness.eq(values["ge"].tolist(), [0, 1, 1, 1, 0])
+    harness.eq(values["gt"].tolist(), [0, 0, 1, 1, 0])
+    harness.eq(_calculation_dependencies(stage, {"gt"}), {"x"})
+    harness.check(
+        np.allclose(values["x"], x, equal_nan=True),
+        "compare does not modify its input",
+    )
+
+    # The operation and the value are part of the stage identity.
+    base = _calculation_stage({"rows": [row("a", "gt", 1.0)]})
+    other_op = _calculation_stage({"rows": [row("a", "ge", 1.0)]})
+    other_value = _calculation_stage({"rows": [row("a", "gt", 2.0)]})
+    harness.check(base["signature"] != other_op["signature"])
+    harness.check(base["signature"] != other_value["signature"])
+
+    # A non-finite value cannot enter the pipeline.
+    harness.check(
+        _calculation_stage({"rows": [row("bad", "gt", float("nan"))]})
+        is None
+    )
+    harness.check(
+        _calculation_stage({"rows": [row("bad", "gt", float("inf"))]})
+        is None
+    )
+    harness.check(
+        _calculation_stage({"rows": [row("bad", "gt", "abc")]}) is None
+    )
+    fallback = _calculation_stage({"rows": [row("f", "unknown", 0.5)]})
+    harness.eq(fallback["rows"][0]["payload"], {"op": "gt", "value": 0.5})
+
+
+@harness.case("calc.compare_pipeline", "L3", "calculation", tags=("fast",))
+def compare_pipeline() -> None:
+    """Compare rows feed downstream modules and a Boolean row."""
+    import pandas as pd
+
+    project, parquet = _project_with_calculation("calc_compare_pipeline", [])
+    frame = pd.read_parquet(parquet)
+    score = np.zeros(len(frame), dtype="float64")
+    score[:6] = [0.0, 0.5, 1.0, -1.0, np.nan, 2.0]
+    flag = np.zeros(len(frame), dtype="float64")
+    flag[:6] = [1.0, 1.0, 1.0, 0.0, 1.0, 0.0]
+    frame["score"] = score
+    frame["flag"] = flag
+    frame.to_parquet(parquet, index=False)
+    columns = project.load_columns()
+    columns["case.parquet"] = list(frame.columns)
+    project.save_columns(columns)
+
+    task = project.workflow["tasks"][0]["children"][0]
+    task.setdefault("children", []).append(
+        harness.task_def("figure", task_id="fig-1", name="Figure")
+    )
+    task["params"] = {
+        "files": [parquet],
+        "rows": [
+            {
+                "id": "r1", "type": "compare", "files": [parquet],
+                "output": "above", "visible": True,
+                "source": {"column": "score"}, "op": "gt", "value": 0.5,
+            },
+            {
+                "id": "r2", "type": "compare", "files": [parquet],
+                "output": "small", "visible": True,
+                "source": {"column": "score"}, "op": "le", "value": 0.5,
+            },
+            {
+                "id": "r3", "type": "boolean", "files": [parquet],
+                "output": "selected", "visible": True, "op": "and",
+                "terms": [
+                    {"source": {"row": "r1"}},
+                    {"source": {"column": "flag"}},
+                ],
+            },
+        ],
+    }
+    project.save()
+
+    window = _open(project)
+    try:
+        ctx = window._ctx
+        values = ctx._column_data(
+            "fig-1", parquet, ["above", "small", "selected"]
+        )
+        harness.eq(values["above"][:6].tolist(), [0, 0, 1, 0, 0, 1])
+        harness.eq(values["small"][:6].tolist(), [1, 1, 0, 1, 0, 0])
+        harness.eq(
+            values["selected"][:6].tolist(), [0, 0, 1, 0, 0, 0],
+            "the Boolean row reads the Compare row above it",
+        )
+        harness.eq(values["above"][6:].tolist(), [0.0] * (len(score) - 6))
+    finally:
+        _close(window)
+
+
+@harness.case("calc.page.compare", "L4", "calculation", tags=("fast",))
+def page_compare_editor() -> None:
+    """The Compare editor picks the operation and the threshold."""
+    from PySide6.QtWidgets import QComboBox
+
+    project, parquet = _project_with_calculation("calc_compare_ui", [])
+    task = project.workflow["tasks"][0]["children"][0]
+    task["params"]["files"] = [parquet]
+    task["params"]["rows"] = []
+    project.save()
+
+    window = _open(project)
+    try:
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        ctx = window._ctx
+        _calc_page._calc_add_row(ctx, page)
+        harness.pump(200)
+        row = page._calc_rows[0]
+        widget = page._calc_row_widgets[row["id"]]
+        combo = widget._calc_type_combo
+        combo.setCurrentIndex(combo.findData("compare"))
+        harness.pump(250)
+        harness.eq(row["type"], "compare")
+        harness.eq(row.get("op"), "gt")
+        harness.eq(row.get("value"), 0.0)
+
+        editor = page._calc_row_widgets[row["id"]]._calc_editor
+        op_combo = editor._calc_op
+        harness.eq(op_combo.count(), 5)
+        harness.eq(
+            [op_combo.itemData(i) for i in range(op_combo.count())],
+            ["lt", "le", "eq", "ge", "gt"],
+        )
+        threshold = editor._calc_value
+        harness.check(abs(threshold.value()) < 1e-9)
+
+        def pick(source_combo, value) -> bool:
+            for index in range(source_combo.count()):
+                if source_combo.itemData(index) == value:
+                    source_combo.setCurrentIndex(index)
+                    return True
+            return False
+
+        harness.check(pick(editor._calc_source, ("column", "FL1-A")))
+        op_combo.setCurrentIndex(op_combo.findData("ge"))
+        threshold.setValue(50.0)
+        harness.pump(200)
+        harness.eq(row["op"], "ge")
+        harness.eq(row["value"], 50.0)
+        harness.eq(_calc_page._calc_row_errors(ctx, page), {})
+        harness.check(page._calc_dirty)
+
+        # A missing channel blocks saving.
+        row["source"] = None
+        _calc_page._calc_rebuild_rows(ctx, page, select_id=row["id"])
+        errors = _calc_page._calc_row_errors(ctx, page)
+        harness.check(row["id"] in errors, f"errors: {errors}")
+        harness.check(
+            any("source" in message for message in errors[row["id"]])
+        )
+
+        editor = page._calc_row_widgets[row["id"]]._calc_editor
+        pick(editor._calc_source, ("column", "FL1-A"))
+        harness.pump(200)
+        _calc_page._calc_save_now(ctx, page)
+        saved = window.project.workflow["tasks"][0]["children"][0]
+        harness.eq(saved["params"]["rows"][0]["op"], "ge")
+        harness.eq(saved["params"]["rows"][0]["value"], 50.0)
+
+        _calc_page._calc_close(ctx, page)
+        harness.pump(100)
+        window._open_module("calc-1", "calculation", "Calculation")
+        harness.pump(400)
+        page = window.tabs.currentWidget()
+        editor = page._calc_row_widgets[row["id"]]._calc_editor
+        harness.eq(editor._calc_op.currentData(), "ge")
+        harness.check(abs(editor._calc_value.value() - 50.0) < 1e-9)
+        harness.eq(len(editor.findChildren(QComboBox)), 2)
+    finally:
+        _close(window)
+
+
 if __name__ == "__main__":
     raise SystemExit(harness.main())
