@@ -321,11 +321,20 @@ def _figure_keep_view(render_fn):
     A render only updates the stored signature when it actually completed
     (``_fig_render_ok``); a transient "Loading data…" pass therefore keeps
     the old view for the asynchronous redraw that follows.
+
+    Image plots are excluded: their renderer never re-fits on a redraw, so
+    they already keep the view, and the view is aspect-locked to the widget.
+    Restoring a saved range would fight the aspect fit, and two plots of the
+    same image could settle on different ranges — and therefore different
+    LOD pyramid levels — after an appearance-only change.
     """
     def wrapper(ctx, plot_dict, plot_widget, *args, **kwargs):
         signature = _figure_axis_signature(plot_dict)
         previous = getattr(plot_widget, "_fig_axis_sig", None)
-        preserve = previous is not None and previous == signature
+        preserve = (
+            plot_dict.get("type") != "image"
+            and previous is not None and previous == signature
+        )
         saved = None
         view_box = None
         try:
